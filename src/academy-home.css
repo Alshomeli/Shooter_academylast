@@ -288,3 +288,7 @@
 .ah-employee-card p:last-child{font-size:clamp(14px,1.5vw,17px);line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
 .ah-dark .ah-employee-card{background:#171e2a;border-color:#374354}
 @media(max-width:600px){.ah-employee-card{grid-template-columns:1fr;text-align:center}.ah-employee-card>img{max-width:240px;margin-inline:auto}}
+
+/* Dates remain readable against both public news-card backgrounds. */
+.academy-home .ah-news time{color:#536074}
+.academy-home.ah-dark .ah-news time{color:#c3ccda}

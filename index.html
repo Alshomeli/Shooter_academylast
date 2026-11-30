@@ -74,9 +74,29 @@
     <meta property="og:url" content="https://shooter-academy-new-1vvk.bolt.host/" />
     <meta property="og:locale" content="ar_BH" />
     <meta property="og:locale:alternate" content="en_US" />
+    <!-- Discover the responsive home banner before React, without fetching it on portal/auth routes. -->
+    <script id="public-home-image-preload">
+      (() => {
+        const query = new URLSearchParams(location.search);
+        const privateKeys = ['view', 'tab', 'code', 'error', 'token_hash', 'type', 'authorization_id', 'oauth_return'];
+        const homeAnchors = ['', '#about', '#programs', '#coaches', '#media', '#news', '#contact', '#faq', '#top'];
+        if ((location.pathname.replace(/\/+$/, '') || '/') !== '/' ||
+            privateKeys.some(key => query.has(key)) || !homeAnchors.includes(location.hash)) return;
+        const link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'image';
+        link.href = '/images/1000391344-768.webp';
+        link.setAttribute('imagesrcset', '/images/1000391344-768.webp 768w, /images/1000391344.jpg 1918w');
+        link.setAttribute('imagesizes', '100vw');
+        link.setAttribute('fetchpriority', 'high');
+        document.head.appendChild(link);
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@200;300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <!-- Keep Cairo available without blocking the initial image and page render. -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@200;300;400;500;600;700;800;900&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@200;300;400;500;600;700;800;900&amp;display=swap" rel="stylesheet" /></noscript>
     <meta property="og:image" content="https://shooter-academy-new-1vvk.bolt.host/parent-hero.png">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="أكاديمية شوتر لكرة القدم | Shooter Academy">

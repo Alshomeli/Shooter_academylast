@@ -5,7 +5,8 @@ import { ArrowUpLeft, ArrowDown, Instagram, Facebook, MapPin, Phone, Mail, Play,
 import { useEffect, useRef, useState } from 'react';
 import { academyContact as defaultLinks, programImages, publicCoaches as defaultCoaches, publicNews as defaultNews, publicVideos as defaultVideos, publicGallery as defaultGallery } from '@/data/public-academy';
 import '../academy-home.css';
-import { readPublicContent, type ContentItem } from '@/lib/site-content';
+import type { ContentItem } from '@/lib/site-content';
+import { afterPageLoad } from '@/lib/after-page-load';
 import { galleryAlbum, galleryNewsId } from '@/lib/home-gallery';
 import { publicLanguage, publicText } from '@/lib/public-i18n';
 import type { Lang } from '@/types';
@@ -56,13 +57,16 @@ export default function AcademyHome() {
   };
   useEffect(() => {
     let cancelled = false;
-    readPublicContent().then(items => { if (!cancelled) setContent(items); }).catch(error => {
-      if (!cancelled) {
-        if (error.code === '42P01' || error.code === 'PGRST205') setLegacy(true);
-        else setContentError(true);
-      }
+    const cancelLoad = afterPageLoad(() => {
+      if (cancelled) return;
+      void import('@/lib/site-content').then(({ readPublicContent }) => readPublicContent()).then(items => { if (!cancelled) setContent(items); }).catch(error => {
+        if (!cancelled) {
+          if (error.code === '42P01' || error.code === 'PGRST205') setLegacy(true);
+          else setContentError(true);
+        }
+      });
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; cancelLoad(); };
   }, []);
   const publicCoaches = legacy
     ? defaultCoaches.map(c => ({ ...c, name: tr(c.name), role: tr(c.role) }))
@@ -181,7 +185,7 @@ export default function AcademyHome() {
   return <div className={`academy-home ${darkMode ? 'ah-dark' : 'ah-light'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang} id="top">
     <a className="ah-skip" href="#about">{tr("تخطي إلى المحتوى")}</a>
     <header className="ah-header">
-      <a href="#top" className="ah-brand"><img src="/shooter-logo-transparent.png" width="54" height="60" alt={tr("شعار أكاديمية شوتر")}/><span>{tr("أكاديمية شوتر")}<small>SHOOTER ACADEMY</small></span></a>
+      <a href="#top" className="ah-brand"><img src="/shooter-header-logo.webp" width="54" height="60" alt={tr("شعار أكاديمية شوتر")}/><span>{tr("أكاديمية شوتر")}<small>SHOOTER ACADEMY</small></span></a>
       <nav className={`ah-nav ${menu ? 'is-open' : ''}`} id="ah-navigation" aria-label={tr("التنقل الرئيسي")}>{navigation.map(([id,label]) => <a href={`#${id}`} key={id} onClick={() => setMenu(false)}>{tr(label)}</a>)}</nav>
       <button type="button" className="ah-language-toggle" onClick={toggleLanguage} aria-label={lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'} title={lang === 'ar' ? 'Switch to English' : 'العودة إلى العربية'} lang={lang === 'ar' ? 'en' : 'ar'}>{lang === 'ar' ? 'EN' : 'عربي'}</button>
       <button type="button" className="ah-theme-toggle" onClick={() => setDarkMode(v => !v)} aria-label={darkMode ? tr("تفعيل الوضع النهاري") : tr("تفعيل الوضع الليلي")} aria-pressed={darkMode} title={darkMode ? tr("تفعيل الوضع النهاري") : tr("تفعيل الوضع الليلي")}>{darkMode ? <Sun size={18}/> : <Moon size={18}/>}<span>{darkMode ? tr("نهاري") : tr("ليلي")}</span></button>

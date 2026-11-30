@@ -6,10 +6,14 @@ const home = readFileSync(new URL('../src/views/AcademyHome.tsx', import.meta.ur
 const css = readFileSync(new URL('../src/academy-home.css', import.meta.url), 'utf8');
 
 test('home header preserves the owner-approved original Shooter Academy badge', () => {
-  assert.match(home, /className="ah-brand"><img src="\/shooter-logo-transparent\.png" width="54" height="60"/);
+  assert.match(home, /className="ah-brand"><img src="\/shooter-header-logo\.webp" width="54" height="60"/);
   assert.ok(!home.includes('className="ah-brand-logo"'));
   assert.ok(!home.includes('src="/copilot_image_1776165482483-300x300.png"'));
   assert.ok(statSync(new URL('../public/shooter-logo-transparent.png', import.meta.url)).size > 1000);
+  const headerLogo = readFileSync(new URL('../public/shooter-header-logo.webp', import.meta.url));
+  assert.equal(headerLogo.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(headerLogo.toString('ascii', 8, 12), 'WEBP');
+  assert.ok(headerLogo.length < 20 * 1024, 'header badge must stay below 20 KiB');
 });
 
 test('restores original brand CSS and does not add alternate crest frame', () => {
