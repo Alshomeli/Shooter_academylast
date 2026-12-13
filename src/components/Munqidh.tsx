@@ -47,6 +47,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   document.addEventListener('visibilitychange',pause);
   return ()=>{document.removeEventListener('visibilitychange',pause);stop()};
  },[]);
+ useEffect(()=>{const show=()=>setOpen(true);window.addEventListener('shooter:open-munqidh',show);return()=>window.removeEventListener('shooter:open-munqidh',show)},[]);
  useEffect(()=>{if(open)dialog.current?.showModal()},[open]);
  useEffect(()=>{if(open)end.current?.scrollIntoView({block:'nearest'})},[open,turns,phase]);
  if(!['manager','coach','accountant','receptionist'].includes(role))return null;
