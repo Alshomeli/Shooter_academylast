@@ -7,9 +7,16 @@ const actor='11111111-1111-1111-1111-111111111111';
 const reports=read('supabase/functions/telegram-reply/reports.ts');
 const source='const {clean,shift,reportRequest,detailedReport,splitMessages}=(()=>{\n'+reports.replace(/^export /gm,'')+'\nreturn {clean,shift,reportRequest,detailedReport,splitMessages}})();\n'+src.replace(/^import .*;\n/gm,'');
 let handler,attempts=[],messages=[],status=400,alternate=0,files=0;
-const deno={env:{get:()=> 'stub'},serve:f=>handler=f};
+let simulated='',authorized=false,checks=0;
+const deno={env:{get:k=>k==='GEMINI_VOICE_MODEL'?undefined:k==='OPENAI_API_KEY'? ' OPENAI_API_KEY="Bearer stub" ':'stub'},serve:f=>handler=f};
 const bytes=process.env.TEST_OGG?readFileSync(process.env.TEST_OGG):Buffer.from('OggSfixture');
 async function mock(url,args){
+ if(args?.method==='GET'&&url.includes('/models/')){
+  checks++;
+  if(url.includes('api.openai.com'))assert.equal(args.headers.Authorization,'Bearer stub');
+  return Response.json({id:'ignore private model metadata'});
+ }
+ if(url.endsWith('/shooter_alerts_v1'))return Response.json({ok:authorized});
  if(url.includes('/getFile?')){files++;return Response.json({ok:true,result:{file_path:'voice/file.oga'}})}
  if(url.includes('/file/bot'))return new Response(bytes,{headers:{'content-type':'application/octet-stream'}});
  if(url.endsWith('/audio/transcriptions')){
@@ -21,6 +28,10 @@ async function mock(url,args){
  const b=JSON.parse(args.body);
  if(url.includes('generativelanguage.googleapis.com')){
   alternate++;
+  if(simulated&&url.includes('gemini-3.5-flash-lite')){
+   if(simulated==='timeout') throw new DOMException('timeout','TimeoutError');
+   return new Response('',{status:Number(simulated)});
+  }
   const input=b.contents[0].parts[0].inline_data;
   assert.equal(input.mime_type,'audio/ogg');assert.deepEqual(Buffer.from(input.data,'base64'),bytes);
   return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'كم إجمالي الاشتراكات المتأخرة؟'}]}}]});
@@ -46,3 +57,22 @@ status=0;await run({text:'/retryvoice',reply_to_message:voice});assert.match(mes
 await run({text:'/listen',reply_to_message:{...voice,from:{id:55}}});assert.equal(alternate,0);
 await run({text:'/listen',reply_to_message:voice});assert.equal(alternate,1);assert.match(messages.at(-1),/12\.345/);
 await run({voice:{file_size:20000000,file_id:'large'}});assert.equal(files,4);assert.match(messages[0],/١٥/);
+
+for(const outcome of ['503','timeout','403']){
+ simulated=outcome;
+ const start=alternate;
+ await run({text:'/listen',reply_to_message:voice});
+ if(outcome==='403'){
+  assert.equal(alternate-start,1);assert.match(messages[0],/صلاحية/);
+ }else{
+  assert.equal(alternate-start,2);assert.match(messages.at(-1),/12\.345/);
+ }
+}
+async function health(){
+ return handler(new Request('https://test',{method:'POST',headers:{'X-Shooter-Dispatch-Secret':'fixture-only'},body:JSON.stringify({action:'voice_health'})}));
+}
+assert.equal((await health()).status,403);
+assert.equal(checks,0);
+authorized=true;
+assert.deepEqual(await (await health()).json(),{primary:{status:200},alternate:{status:200},lite:{status:200}});
+assert.equal(checks,3);
