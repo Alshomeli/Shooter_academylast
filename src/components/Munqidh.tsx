@@ -6,7 +6,7 @@ type Recognition = {
   lang:string; continuous:boolean; interimResults:boolean;
   start():void; abort():void;
   onresult:(event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void;
-  onerror:()=>void; onend:()=>void;
+  onerror:(event:{error?:string})=>void; onend:()=>void;
 };
 type Engine = new()=>Recognition;
 type Turn = {question:string; reply:string; persona:ManagementAIPersona};
@@ -51,8 +51,18 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
  useEffect(()=>{if(open)dialog.current?.showModal()},[open]);
  useEffect(()=>{if(open)end.current?.scrollIntoView({block:'nearest'})},[open,turns,phase]);
  if(!['manager','coach','accountant','receptionist'].includes(role))return null;
- function fail(){
-  stop();setError(ar?'تعذّر استخدام الصوت. راجع إذن الميكروفون أو استخدم الكتابة.':'Voice unavailable. Check microphone permission or type a question.');
+ function fail(reason?:string){
+  stop();
+  const messages:Record<string,[string,string]>={
+   'not-allowed':['إذن الميكروفون مرفوض. اسمح به في إعدادات الموقع.','Microphone permission denied. Allow it in site settings.'],
+   'service-not-allowed':['خدمة التعرف على الكلام غير متاحة في المتصفح.','Speech recognition service is unavailable in this browser.'],
+   'network':['تعذر الاتصال بخدمة التعرف على الكلام. جرّب Chrome مباشرة أو استخدم الكتابة.','Speech recognition network error. Try Chrome directly or type.'],
+   'audio-capture':['لم يتم العثور على ميكروفون متاح.','No available microphone found.'],
+   'no-speech':['لم يتم التقاط كلام. حاول مرة أخرى.','No speech detected. Try again.'],
+   'language-not-supported':['لغة التعرف على الكلام غير مدعومة.','Speech recognition language is unsupported.']
+  };
+  const msg=messages[reason??''];
+  setError(msg?msg[ar?0:1]:(ar?'تعذّر تشغيل الصوت. استخدم الكتابة أو جرّب متصفحًا آخر.':'Voice unavailable. Type or try another browser.'));
  }
  function listen(){
   if(!EngineClass||document.hidden)return fail();
@@ -69,7 +79,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
     cycle.current++;active.current=null;mic.abort();
     void ask(q,true);
    };
-   mic.onerror=()=>{if(id===cycle.current)fail()};
+   mic.onerror=e=>{if(id===cycle.current)fail(e.error)};
    mic.onend=()=>{if(id===cycle.current)stop()};
    mic.start();
   }catch{fail()}
@@ -104,7 +114,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   setPhase('waiting');setError('');setDraft(q);
   const previous=history.current[history.current.length - 1];
   const persona:ManagementAIPersona=role==='accountant'?'financial':role==='receptionist'?'operations':
-    role==='manager'&&/مال|اشتراك|إيراد|ايراد|دفع|مصروف|رسوم|payment|revenue|fee/i.test(q)?'financial':
+    role==='manager'&&/مال|اشتراك|إيراد|ايراد|دفع|مسدد|يسدد|مستحق|مصروف|رسوم|payment|revenue|fee/i.test(q)?'financial':
     /تدريب|حصة|حصص|training|session/i.test(q)?'training':
     /مبار|match/i.test(q)?'matches':
     /لاعب|تقييم|player|rating/i.test(q)?'players':
