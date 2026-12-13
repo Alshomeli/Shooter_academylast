@@ -389,7 +389,7 @@ function smartReply(topic:string,z:Insight,year?:number){
 }
 // Munqidh is opt-in. Model output is always display text, never a command.
 type AgentSession={active?:boolean;error?:string;duplicate?:boolean;busy?:boolean;voice?:boolean;token?:string;history?:unknown[];facts?:Record<string,unknown>};
-type ConversationTurn={question?:string;answer?:string;topic?:string;retry?:boolean};
+type ConversationTurn={question?:string;answer?:string;topic?:string;year?:number;retry?:boolean};
 function spokenWords(value:string){
  return value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064b-\u065f]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/[.,!،?؟:؛…\s]+/g,' ').trim();
 }
@@ -409,14 +409,23 @@ function followUp(raw:string,session:AgentSession){
  const q=spokenWords(raw);
  const yes=/^(نعم|اي|ايه|ايوه|اجل|صحيح|صح|بالضبط|نعم صحيح|اكيد|تمام|yes|yep|ok)$/.test(q);
  const no=/^(لا|لا شكرا|خلاص|توقف|no|cancel)$/.test(q);
+ const replay=/^(اعد التقرير|كرر التقرير|اعرض التقرير مره ثانيه|اخر تقرير|عطني اخر تقرير|اقرا اخر تقرير|اقرا التقرير|اقراه لي|اقرا لي التقرير)$/.test(q);
+ const more=/^(كمل|اكمل|واصل|تابع|عطني التفاصيل|عطني تفاصيل اكثر|وضح اكثر|continue|more details)$/.test(q);
+ const latest=(session.history as ConversationTurn[]|undefined)?.slice(-1)[0];
+ if(replay||more){
+  if(latest?.topic==='blocked')return {question:raw,reply:'لم أنفذ أي تغيير. استخدم /menu للإجراءات المصرح بها.'};
+  const queries:Record<string,string>={roster:'كم عدد اللاعبين المسجلين؟',absence:'من غاب ثلاث حصص متتالية؟',arrears:'كم إجمالي الاشتراكات المتأخرة؟',reviews:'من المدربين الذين لم ينجزوا التقييمات؟',month:'ملخص أداء الأكاديمية هذا الشهر'};
+  const query=latest?.topic&&Object.hasOwn(queries,latest.topic)?queries[latest.topic]:latest?.topic==='plan'&&Number.isInteger(latest.year)&&latest.year!>=1900&&latest.year!<=2099?'اقترح خطة تدريبية لمواليد '+latest.year:null;
+  if(query)return {question:query};
+  if(latest?.question&&latest.answer)return {question:latest.retry?latest.question:'تابع شرح الإجابة السابقة للقراءة فقط ومن دون تنفيذ أي إجراء.'};
+  return {question:raw,reply:'لا يوجد تقرير أو سؤال سابق متاح للمتابعة. ابدأ بسؤال جديد.'};
+ }
  if(!yes&&!no){
   const last=(session.history as ConversationTurn[]|undefined)?.slice(-1)[0];
   if(last?.topic==='roster'&&/^(و?كم |و?جم |و)?(منهم )?(غير |ال)?(نشط|فعال|نشطين|نشطون|غير نشطين|غير نشطون|فعالين)( منهم)?$/.test(q))return {question:'كم عدد اللاعبين المسجلين؟'};
   return {question:raw};
  }
  if(no)return {question:raw,reply:'تمام، توقفت هنا. لم أنفذ أي تغيير.'};
- const turns=(session.history??[]) as ConversationTurn[];
- const latest=turns[turns.length-1];
  if(latest?.topic==='roster')return {question:'كم عدد اللاعبين المسجلين في الأكاديمية؟'};
  if(latest?.topic==='blocked')return {question:raw,reply:'لم أنفذ أي تغيير. افتح /menu وراجع الإجراء المطلوب قبل تأكيده.'};
  if(latest?.question&&latest?.answer){
@@ -550,7 +559,7 @@ async function agentTurn(message:TelegramMessage,actor:string,input:string){
   answer='احذف الأرقام الشخصية ومعلومات الاتصال من السؤال وأعد المحاولة.';
  }else answer=await agentAnswer(input,session);
  const turn=local||input.length>1200||answer.startsWith('احذف الأرقام')?
-  {topic:intent?.topic??'private'}:{question:input,answer,retry:answer.startsWith('تعذر الاتصال بالمساعد')};
+  {topic:intent?.topic??'private',...(intent?.topic==='plan'&&Number.isInteger(intent.year)?{year:intent.year}:{})}:{question:input,answer,retry:answer.startsWith('تعذر الاتصال بالمساعد')};
  const saved=await rpc('save',{p_token:session.token,p_turn:turn});
  if(!saved?.active)return true;
  await sendMessage(chat,answer);
