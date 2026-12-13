@@ -98,4 +98,18 @@ await run(19,'/agent');await run(20,'نعم');assert.match(reply,/ما عندي/
 await run(21,'لا');assert.match(reply,/توقفت/);
 await run(22,'/forget');
 await run(23,'كم عدد اللاعبين المسجلين؟');assert.equal(countCalls,4);
+// Follow-up regressions: local report re-query, no private rows in model context.
+await run(24,'/agent');
+await run(25,'كم عدد اللاعبين المسجلين؟');
+const beforeReplay=countCalls;
+await run(26,'كمل');assert.equal(countCalls,beforeReplay+1);
+await run(27,'اقرأ آخر تقرير');assert.equal(countCalls,beforeReplay+2);
+assert.equal(spoken,reply);
+await run(28,'اعتمد تسجيل اللاعب');
+await run(29,'تابع');assert.match(reply,/لم أنفذ/);
+await run(30,'/agent');
+await run(31,'عطني التفاصيل');assert.match(reply,/لا يوجد/);
+await run(32,'كيف حال الفريق؟');
+await run(33,'واصل');assert.equal(context.question,'تابع شرح الإجابة السابقة للقراءة فقط ومن دون تنفيذ أي إجراء.');
+await run(34,'/forget');
 await db.close();
