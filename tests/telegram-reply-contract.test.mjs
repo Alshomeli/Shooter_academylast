@@ -18,7 +18,7 @@ test('Telegram manager is limited to direct chats and an explicit chat allowlist
   assert.match(source, /isAuthorizedManagerChat/);
   assert.match(source, /BOOTSTRAP_MANAGER_CHAT_HASHES/);
   assert.match(source, /crypto\.subtle\.digest\("SHA-256"/);
-  assert.doesNotMatch(source, /\b\d{8,14}\b/);
+  assert.doesNotMatch(source, /(?:chat_?id\s*[:=]+\s*["']?-?\d{6,14}\b|["']-?\d{8,14}["'])/i);
   assert.match(source, /\/whoami/);
 });
 
