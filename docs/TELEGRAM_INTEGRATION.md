@@ -7,6 +7,8 @@
 | الأمر | ما يفعله |
 | --- | --- |
 | `/start` أو `/help` أو `/reports` | فتح قائمة الحساب |
+| `/pending` | طلبات التسجيل وإثباتات الدفع المعلّقة وروابط المراجعة للمدير |
+| `/newtraining` | اختيار فريق وتاريخ ومدة ونوع الحصة ثم مراجعة الإضافة |
 | `/summary` | ملخص اليوم حسب دورك |
 | `/stats` | سجلات الحضور والغياب والأعذار اليوم |
 | `/attendance` | فتح حصص اليوم لتسجيل الحضور |
@@ -20,7 +22,18 @@
 
 اختر الحصة المفتوحة واضغط اسم كل لاعب لتعديل حالته. يمكنك تحديد الغائبين وأصحاب الأعذار أولًا ثم اختيار «الباقون حاضرون» لملء الحالات الفارغة. راجع الصفحات قبل تأكيد الحفظ. يظل التعديل مسودة لمدة عشرين دقيقة. عند تغيّر قائمة اللاعبين أو الحضور على جهاز آخر، افتح الحصة من جديد. يمكن لمدرب الفريق المسؤول اختيار «إنهاء حصة الفريق» بعد اكتمال الحضور وتأكيد الحصة المحددة.
 
+## التنبيهات والحصص
+
+يصل تنبيه طلب التسجيل أو إثبات الدفع إلى الحساب الإداري المحدد فقط. تجمع الرسالة عدد الطلبات وروابط المراجعة. لا تتضمن بيانات الأطفال أو صور الإيصالات. يتم اتخاذ قرار الموافقة من المنصة. بعد ساعتين من التسليم، يُرسل تذكير واحد للمعلّق بين الثامنة صباحًا والتاسعة مساءً بتوقيت البحرين. يعمل فحص التذكيرات وإعادة المحاولة كل خمس دقائق.
+
+اكتب «إضافة حصة» واختر الفريق واليوم والمدة. تعرض النجمة أيام التدريب المعتادة. يتيح البوت اختيار نوع الحصة يدويًا أو طلب اقتراح من محاور تدريب الفريق أو الحراس. لا تُنشأ الحصة إلا بعد التأكيد، ويُمنع إنشاء حصة ثانية للفريق في اليوم نفسه عبر البوت.
+
 ## Access and data
+
+The alert worker uses the configured private monitoring recipient and rechecks active manager membership. Delivery claims have a short lease and are acknowledged only after Telegram confirms the intended chat. The two-hour follow-up is suppressed for processed requests. Both the existing immediate registration dispatch and scheduled retry use the server-side dispatch secret from Vault.
+
+Training type suggestions use the existing Gemini server key. The model receives duration and predefined topics, including recognized topics from up to four earlier sessions. No raw session titles, player data or team identifiers are sent. Only an allowed topic index is accepted. If both model requests fail, the interface labels its local suggestion explicitly. 
+
 
 - All six reports use Bahrain local dates. Attendance counts records, including multiple sessions for one player. Training times are the team's usual times. A weekly schedule does not create training records.
 - Managers have all six reports, recording, the weekly schedule and additional reports. Coaches can access their own teams, eligible players, attendance and evaluations. Assistant and goalkeeper coaches follow the existing platform scope helpers. Only the assigned team coach can explicitly close a team session.
@@ -31,7 +44,7 @@
 
 ## Deployment and verification
 
-Apply the two matching database migrations before the handler. Deploy only `telegram-reply` for an isolated bot release. Preserve the provider webhook and callback updates. The provider uses `verify_jwt = false` and its own secret header. The server accepts the configured webhook secret or verifies a digest against the configured Vault entry. Keep the bot token, service role key, provider secret and any legacy manager chat list on the server. A legacy allowlist entry alone grants no report access.
+Apply the matching database migrations before the handler. Deploy only `telegram-reply` for an isolated bot release. Preserve the provider webhook and callback updates. The provider uses `verify_jwt = false` and its own secret header. The server accepts the configured webhook secret or verifies a digest against the configured Vault entry. Keep the bot token, service role key, provider secret and any legacy manager chat list on the server. A legacy allowlist entry alone grants no report access.
 
 Test private text, command and callback routing with the Telegram tests. Check that a manager, scoped coach, parent, accountant and receptionist each see only the allowed reports. Use isolated fixtures for saves, duplicate callbacks, cross-user drafts and session completion. Do not send real credentials or personal data in tests.
 ## Voice notes
