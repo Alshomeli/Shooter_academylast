@@ -110,6 +110,6 @@ await run(29,'تابع');assert.match(reply,/لم أنفذ/);
 await run(30,'/agent');
 await run(31,'عطني التفاصيل');assert.match(reply,/لا يوجد/);
 await run(32,'كيف حال الفريق؟');
-await run(33,'واصل');assert.match(context.question,/القراءة فقط/);
+await run(33,'واصل');assert.equal(context.question,'تابع شرح الإجابة السابقة للقراءة فقط ومن دون تنفيذ أي إجراء.');
 await run(34,'/forget');
 await db.close();
