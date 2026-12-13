@@ -18,7 +18,7 @@ test('Telegram manager is limited to direct chats and an explicit chat allowlist
   assert.match(source, /isAuthorizedManagerChat/);
   assert.match(source, /BOOTSTRAP_MANAGER_CHAT_HASHES/);
   assert.match(source, /crypto\.subtle\.digest\("SHA-256"/);
-  assert.doesNotMatch(source, /5853714848/);
+  assert.doesNotMatch(source, /(?:chat_?id\s*[:=]+\s*["']?-?\d{6,14}\b|["']-?\d{8,14}["'])/i);
   assert.match(source, /\/whoami/);
 });
 
@@ -46,7 +46,8 @@ test('Telegram webhook bootstrap secret is stored only as a digest', () => {
   assert.match(source, /BOOTSTRAP_WEBHOOK_SECRET_HASHES/);
   assert.match(source, /isAuthorizedWebhookSecret/);
   assert.match(source, /crypto\.subtle\.digest\("SHA-256"/);
-  assert.doesNotMatch(source, /QTX8VAH4At1fHrnlRBgLTRA6LIWTroAsUAhkE2xdbiY/);
+  assert.doesNotMatch(source, /hash === "[a-f0-9]{64}"/);
+  assert.match(source, /shooter_check_telegram_v1/);
 });
 
 
@@ -78,7 +79,7 @@ test('Telegram manager accepts private voice notes and transcribes them server-s
 });
 
 test('Voice transcription happens only after manager authorization', () => {
-  const authIndex = source.indexOf('isAuthorizedManagerChat(chatId)');
+  const authIndex = source.indexOf("telegramIdentity?.role==='manager' && telegramIdentity.user_id");
   const transcribeCallIndex = source.lastIndexOf('telegramVoiceToText(voiceMessage)');
   assert.ok(authIndex >= 0);
   assert.ok(transcribeCallIndex > authIndex);
@@ -113,9 +114,9 @@ test('Smart Admin v2 supports bounded Bahrain date ranges', () => {
   assert.match(source, /this_month/);
   assert.match(source, /last_month/);
   assert.match(source, /next_7_days/);
-  assert.match(source, /transaction_date_gte/);
-  assert.match(source, /session_date_gte/);
-  assert.match(source, /submitted_at_gte/);
+  assert.match(source, /transaction_date\.gte/);
+  assert.match(source, /session_date\.gte/);
+  assert.match(source, /submitted_at\.gte/);
 });
 
 
@@ -157,47 +158,37 @@ test('telegram manager assistant keeps payment proof and staff document queries 
 test('Parent Telegram identity is supported without administrative operations', () => {
   assert.match(source, /role\?: "manager" \| "coach"/);
   assert.match(source, /role\?: "manager" \| "coach" \| "parent"/);
-  assert.ok(source.indexOf('if (telegramIdentity.role === "parent")') < source.indexOf('let incomingText = textMessage'));
-  assert.match(source, /linkedIdentity\?\.role !== "coach"/);
   assert.match(source, /telegram_identity/);
+  assert.match(source, /result\.role!==role/);
+  assert.match(source, /allowed\(role,ref\)/);
+  assert.match(source, /message\.from\?\.id!==chatId/);
 });
 
-test('Coach daily operations stay scoped through server RPCs', () => {
-  const handler = source.match(/^async function handleCoachTrainingCallback\([\s\S]*?^}/m)?.[0];
-  assert.ok(handler);
-  assert.match(handler, /fetchTelegramIdentity\(telegramChatId\)/);
-  assert.match(handler, /identity\?\.role !== "coach" \|\| !identity\.staff_id/);
-  assert.match(handler, /telegram_ensure_today_trainings", \{ p_chat_id: telegramChatId \}/);
-  assert.match(handler, /coach_id: `eq\.\$\{identity\.staff_id\}`/);
-  assert.match(handler, /team_id: `in\.\(\$\{teamIds\.join\(","\)\}\)`/);
-  assert.match(handler, /telegram_complete_training", \{\s*p_chat_id: telegramChatId,\s*p_training_id: String\(training\.id\)/);
-});
-
-test('Coach attendance UI supports correction and completion workflow', () => {
-  assert.match(source, /editMessageText/);
-  assert.match(source, /الحالة:/);
-  assert.match(source, /الحضور الناقص/);
-  assert.match(source, /إنهاء الحصة/);
-  assert.match(source, /training:complete:/);
-});
-
-test('Telegram role menus expose bounded operational shortcuts', () => {
-  assert.match(source, /sendRoleMenu/);
-  assert.match(source, /حصة اليوم/);
-  assert.match(source, /ملخص الحضور/);
-  assert.match(source, /مباريات فريقي/);
-  assert.match(source, /ملخص اليوم/);
-  assert.match(source, /إثباتات الدفع/);
-});
-
-test("Coach text commands use the actual chat-scoped RPC contracts", () => {
-  assert.match(source, /telegram_ensure_today_trainings", \{ p_chat_id: chatId \}/);
-  assert.match(source, /telegram_complete_training", \{ p_chat_id: chatId, p_training_id: String\(training\.id\) \}/);
+test('Coach attendance and completion are scoped by the verified chat and reviewed session', () => {
+  assert.match(source, /shooter_rollcall_v1',\{p_chat:chatId,p_op:op,p_ref:ref,p_index:i/);
+  assert.match(source, /role!=='coach'\|\|!identity\.staff_id/);
+  assert.match(source, /shooter_coach_close_v1',\{p_chat:chatId,p_ref:ref,p_confirm:op==='confirmclose'/);
   assert.doesNotMatch(source, /p_coach_id:|coach_id: coachId|p_date: today/);
+  assert.doesNotMatch(source, /telegram_ensure_today_trainings/);
+  assert.match(source, /تأكيد إنهاء الحصة/);
+  assert.match(source, /الحضور الناقص/);
+  assert.match(source, /training:complete:today/);
+  assert.match(source, /تراجع عن تعديل اللاعب/);
+  assert.match(source, /مراجعة قبل الحفظ/);
+  assert.match(source, /تأكيد حفظ جميع التغييرات/);
+});
+
+test('Role menus restrict the six daily operations and recording separately', () => {
+  for (const label of ['ملخص اليوم','حضور اليوم','اشتراكات اليوم','المدفوعات اليوم','تدريبات اليوم','تقييمات اللاعبين','تسجيل الحضور']) assert.ok(source.includes(label));
+  assert.match(source, /menuKeys\(role\)/);
+  assert.match(source, /allowed\(r,k\)/);
+  assert.match(source, /canRecord\(role\)/);
+  assert.match(source, /shooter_digest_v1/);
+  assert.doesNotMatch(source, /p_role:|p_staff_id:/);
 });
 
 test("Parent Telegram menu reads only children linked to the verified parent identity", () => {
-  assert.match(source, /role\?: "manager" \| "coach" \| "parent"; user_id\?: string; staff_id\?: string; parent_id\?: string/);
+  assert.match(source, /"parent" \| "accountant" \| "receptionist"; user_id\?: string; staff_id\?: string; parent_id\?: string/);
   const handler = source.match(/^async function handleParentCallback\([\s\S]*?^}/m)?.[0];
   assert.ok(handler);
   assert.match(handler, /fetchTelegramIdentity\(chatId\)/);

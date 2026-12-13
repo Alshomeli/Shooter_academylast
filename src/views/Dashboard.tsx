@@ -150,7 +150,7 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           : (isAr ? 'نظرة على اللاعبين والاشتراكات والمتابعة اليومية' : 'Overview of players, subscriptions, and daily follow-up')
       } />
 
-      {(activeRole === 'manager' || activeRole === 'coach') && <TelegramLinkCard lang={lang} />}
+      {['manager', 'coach', 'accountant', 'receptionist'].includes(activeRole) && <TelegramLinkCard lang={lang} />}
 
       {activeRole === 'coach' && <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-brand-950 p-5 sm:p-6 text-white shadow-xl shadow-slate-300/30 dark:shadow-none">
         <div className="absolute -top-20 -end-10 h-48 w-48 rounded-full bg-brand-400/15 blur-3xl" />
