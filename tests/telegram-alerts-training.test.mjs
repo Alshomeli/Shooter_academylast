@@ -22,10 +22,12 @@ const mock=async (url,args)=>{
  const meta={kind:'team',name:'private',today:'2026-12-13',days:['الإثنين'],recent:['private','التمرير والاستلام']};
  if(body.p_op==='list')return Response.json({teams:[{name:'private',ref:'a'.repeat(16)}]});
  if(body.p_op==='preview'){draft=body.p_title;return Response.json({...meta,token:'d'.repeat(36)})}
+ if(body.p_op==='save'&&body.p_ref==='old')return Response.json({error:'expired'});
  if(body.p_op==='save')return Response.json({...meta,saved:true,day:meta.today,minutes:60,title:draft});
  return Response.json(meta);
  }
  if(url.includes('/telegram_identity'))return Response.json(role?[{role,user_id:'mock',staff_id:'staff'}]:[]);
+ if(url.includes('/shooter_rollcall_v1'))return Response.json({error:'expired'});
  if(url.includes('api.telegram.org')){
   if(body.reply_markup)for(const b of body.reply_markup.inline_keyboard.flat())if(!b.url)assert.ok(Buffer.byteLength(b.callback_data)<=64);
   latest=body;if(body.chat_id==='44'){pushed++;if(!delivery)return new Response('{}',{status:429});return Response.json({ok:true,result:{chat:{id:44}}})}return Response.json({ok:true});
@@ -44,6 +46,8 @@ role='coach';await run('/pending');assert.match(latest.text,/غير متاح/);
 role='parent';await run('plan:save:fake',true);assert.match(latest.text,/غير متاح/);
 role='coach';await run('إضافة حصة تدريبية');const click=async name=>{const key=latest.reply_markup.inline_keyboard.flat().find(k=>k.text.includes(name));assert.ok(key,name);await run(key.callback_data.slice(3),true)};
 await click('private');await click('غدًا');await click('60 دقيقة');await click('اقتراح');assert.match(latest.text,/التنظيم الدفاعي/);await click('تغيير النوع');ai=false;await click('اقتراح');assert.match(latest.text,/اقتراح محلي/);await click('تأكيد إضافة');assert.match(latest.text,/أضيفت/);
+await run('plan:save:old',true);assert.equal(latest.message_id,undefined);assert.match(latest.text,/استُخدم/);
+await run('absent:old:0',true);assert.equal(latest.message_id,undefined);assert.match(latest.text,/استُخدم/);
 const r=await handler(new Request('https://test',{method:'POST',headers:{'X-Shooter-Dispatch-Secret':'mock'},body:JSON.stringify({action:'flush_registration_notifications'})}));
 assert.equal(r.status,200);assert.equal(pushed,1);assert.equal(ack,'ack');
 delivery=false;
