@@ -74,9 +74,10 @@ test('Telegram manager accepts private voice notes and transcribes them server-s
   assert.match(source, /original\?\.voice\s*\?\?\s*original\?\.audio/);
   assert.match(source, /getFile\?file_id=/);
   assert.match(source, /api\.telegram\.org\/file\/bot/);
-  assert.match(source, /OPENAI_API_KEY/);
-  assert.match(source, /\/v1\/audio\/transcriptions/);
-  assert.match(source, /gpt-4o-mini-transcribe/);
+  assert.doesNotMatch(source, /openai|whisper|gpt-/i);
+  assert.match(source, /geminiKey/);
+  assert.match(source, /generativelanguage\.googleapis\.com/);
+  assert.match(source, /inline_data/);
   assert.match(source, /MAX_VOICE_BYTES/);
 });
 
@@ -102,7 +103,7 @@ test('Voice transcription happens only after manager authorization', async () =>
       calls.push('download');
       return new Response('OggSfixture');
     }
-    if (url.endsWith('/audio/transcriptions') || url.includes('generativelanguage.googleapis.com')) {
+    if (url.includes('generativelanguage.googleapis.com')) {
       calls.push('transcribe');
       return new Response('', { status: 429 });
     }
@@ -135,8 +136,8 @@ test('Voice transcription happens only after manager authorization', async () =>
 test('Telegram Smart Admin v2 supports safe natural-language read queries', () => {
   assert.match(source, /classifyAdminQuestion/);
   assert.match(source, /deterministicAdminIntent/);
-  assert.match(source, /gpt-5\.6-luna/);
-  assert.match(source, /\/v1\/responses/);
+  assert.match(source, /geminiText/);
+  assert.match(source, /generateContent/);
   assert.match(source, /"coaches"/);
   assert.match(source, /"attendance"/);
   assert.match(source, /"registrations"/);
