@@ -480,10 +480,10 @@ function renderDigest(v:Digest,k:string,page:number){
  return {text:lines.join('\n\n'),keys};
 }
 
-type AlertData={error?:string;skip?:boolean;claim?:string;chat?:string;reg:number;proof:number;oldest?:string;newreg?:number;newproof?:number;reminders?:number;ok?:boolean};
+type AlertData={evening?:string;error?:string;skip?:boolean;claim?:string;chat?:string;reg:number;proof:number;oldest?:string;newreg?:number;newproof?:number;reminders?:number;ok?:boolean};
 type LinkKey={text:string;url:string};
 function pendingView(z:AlertData){
- const lines=[z.claim?'🔔 شوتر · متابعة الموافقات':'📥 بانتظار مراجعة الإدارة'];
+ const lines=[z.evening?'📋 شوتر · تقرير الموافقات اليومي · '+z.evening:z.claim?'🔔 شوتر · متابعة الموافقات':'📥 بانتظار مراجعة الإدارة'];
  if(z.newreg)lines.push('طلبات تسجيل بانتظار الموافقة الآن · '+z.newreg);
  if(z.newproof)lines.push('إثباتات دفع واردة · '+z.newproof);
  if(z.reminders)lines.push('⏳ تذكير بعد ساعتين · '+z.reminders+' من الطلبات ما زالت معلّقة');
