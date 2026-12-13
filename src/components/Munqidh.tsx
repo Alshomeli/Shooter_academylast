@@ -99,7 +99,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   if(q.length>1100){stop();setError(ar?'السؤال طويل. اختصره إلى ١١٠٠ حرف.':'Limit the question to 1,100 characters.');return}
   const id=++cycle.current;
   setPhase('waiting');setError('');setDraft(q);
-  const previous=history.current.at(-1);
+  const previous=history.current[history.current.length - 1];
   const persona:ManagementAIPersona=role==='accountant'?'financial':role==='receptionist'?'operations':
     role==='manager'&&/مال|اشتراك|إيراد|ايراد|دفع|مصروف|رسوم|payment|revenue|fee/i.test(q)?'financial':
     /تدريب|حصة|حصص|training|session/i.test(q)?'training':
