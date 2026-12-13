@@ -264,6 +264,68 @@ async function adminAnswer(parsedQuestion: { intent: AdminIntent; period: AdminP
 
 const REFUSAL_TEXT = "لم أفهم الطلب. اكتب مساعدة لعرض الحضور والجدول والتقارير.";
 
+// Smart manager: fixed read-only intents for typed and transcribed questions.
+type Insight = {error?:string;total:number;amount:number;rows?:{name:string;team:string;n?:number}[];scores:number[];start:string;end:string;completed:number;cancelled:number;present:number;marked:number;rated:number};
+function smartIntent(raw:string){
+ const q=raw.toLowerCase().normalize('NFKC').replace(/[\u0640\u064b-\u065f]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه')
+ .replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\s+/g,' ').trim();
+ if(/^\/(smart|ask)(@\w+)?$/.test(q)||q==='المدير الذكي')return {topic:'help'};
+ if(/(^|\s)(احذف|اعتمد|وافق|ارفض|الغ|سجل|حول|ادفع|نفذ|ارسل|عدل|انشر|اضف|انشئ|اكد|approve|delete|pay|cancel)(\s|$)/.test(q))return {topic:'blocked'};
+ if(/(خطه|تمارين|برنامج تدريبي|training plan)/.test(q)&&/تدريب|تمارين|تقييم|training/.test(q)){
+  const years=q.match(/\b(?:19|20)\d{2}\b/g);
+  return {topic:'plan',year:years?.length===1?Number(years[0]):undefined};
+ }
+ if(/غاب|غياب|تغيب|missed|absen/.test(q)&&/متتالي|ورا بعض|متواصل|على التوالي|consecutive|in a row/.test(q)){
+  return {topic:/(?:^|\s)(3|ثلاثه?|ثلاث|three)(?:\s|$)/.test(q)?'absence':'help'};
+ }
+ if(/متاخر|متاخرات|overdue|arrears/.test(q)&&/اشتراك|رسوم|مبالغ|متاخرات|subscription|fees|arrears/.test(q))return {topic:'arrears'};
+ if(/مدرب|coach/.test(q)&&/تقييم|evaluat|assessment/.test(q)&&/لم |ما |غير|باقي|ناقص|متاخر|missing|not |haven.t/.test(q))return {topic:'reviews'};
+ if(/ملخص|اداء|تقرير|summary|performance/.test(q)&&/هذا الشهر|الشهر الحالي|هالشهر|شهري|this month/.test(q))return {topic:'month'};
+ return null;
+}
+function smartReply(topic:string,z:Insight,year?:number){
+ if(z.error)return 'تعذّر عرض التقرير. تحقق من صلاحية الحساب والفئة المطلوبة.';
+ if(topic==='month')return [
+  'أداء الأكاديمية من '+z.start+' إلى '+z.end,
+  'الحصص المكتملة '+z.completed+'، الملغاة '+z.cancelled,
+  z.marked?'الحضور '+z.present+' من '+z.marked+' ('+(100*z.present/z.marked).toFixed(1)+'٪) دون الأعذار والسجلات المفقودة':'لا توجد سجلات حضور أو غياب صريحة.',
+  'لاعبون لديهم تقييم منشور للفترة '+z.rated
+ ].join('\n');
+ if(topic==='arrears')return 'اشتراكات انتهت قبل اليوم وما زالت غير مدفوعة\nالعدد '+z.total+'\nالإجمالي '+Number(z.amount).toFixed(3)+' د.ب';
+ if(topic==='plan'){
+  if(!z.total)return 'لا توجد تقييمات منشورة لمواليد '+year+' في فرقهم الحالية. لا أستطيع تخصيص الخطة بعد.';
+  const i=z.scores.indexOf(Math.min(...z.scores));
+  const drills=[
+   ['المهارة','استلام موجّه وتمرير عبر بوابات','٣ ضد ٣ مع نقطة إضافية بعد ثلاث تمريرات دقيقة'],
+   ['التمركز','تحرك لدعم حامل الكرة في مثلثات','٤ ضد ٤ مع تغيير جهة اللعب قبل التسجيل'],
+   ['الحركة','تنسيق خطوات وتوازن بالكرة مع فترات راحة','ألعاب صغيرة قصيرة تتخللها راحة حسب استجابة اللاعبين'],
+   ['التركيز','النظر حول اللاعب واختيار بوابة حسب لون الإشارة','٣ ضد ٣ مع تبديل الهدف عند الإشارة'],
+   ['الانضباط','تبادل الأدوار وتنظيم الاستئناف في مجموعات','مباراة مصغرة مع نقاط للتعاون والالتزام بالدور']
+  ][i];
+  return ['مقترح لمواليد '+year+' · ٦٠ دقيقة','اعتمدت آخر تقييم منشور لكل لاعب في فريقه الحالي. العينة '+z.total,
+   'أحد أدنى المتوسطات في محور '+drills[0]+' ('+z.scores[i].toFixed(2)+' من ٥)',
+   '١٠ دقائق إحماء بالكرة','١٥ دقيقة '+drills[1],'٢٠ دقيقة '+drills[2],'١٠ دقائق لعب حر لملاحظة التحسن','٥ دقائق تهدئة ومراجعة','للمراجعة مع المدرب. لم تُنشأ حصة.'].join('\n');
+ }
+ const rows=z.rows??[];
+ return [topic==='absence'?'غابوا دون عذر في آخر ٣ حصص مكتملة لفريقهم الحالي · '+z.total:'فرق ينقصها تقييم منشور من مدرب الفريق هذا الشهر · '+z.total,
+ ...rows.map(r=>r.name+' — '+r.team+(r.n?' · عدد اللاعبين '+r.n:'')),...(z.total>rows.length?['عرض أول '+rows.length+' نتيجة فقط']:[])].join('\n');
+}
+async function smartManager(chat:number,actor:string,input:string){
+ const intent=smartIntent(input);
+ if(!intent)return false;
+ const {topic,year}=intent;
+ let answer='تعذّر تحميل التقرير الآن. حاول مجددًا.';
+ if(topic==='blocked')answer='لم أنفذ أي تغيير. استخدم الإجراء المخصص في المنصة وراجع البيانات قبل التأكيد.';
+ else if(topic==='help')answer='اسألني كتابة أو بصوتك\nمن غاب ثلاث حصص متتالية؟\nكم إجمالي الاشتراكات المتأخرة؟\nمن المدربين الذين لم ينجزوا التقييمات؟\nاقترح خطة تدريبية لمواليد 2016\nأعطني ملخص أداء الأكاديمية هذا الشهر';
+ else if(topic==='plan'&&!year)answer='حدد سنة ميلاد واحدة بالأرقام، مثل ٢٠١٦.';
+ else{
+  const data=await callRpc<Insight>('shooter_manager_insight_v1',{p_chat:chat,p_actor:actor,p_topic:topic,p_year:year??null}).catch(()=>null);
+  if(data)answer=smartReply(topic,data,year);
+ }
+ await sendMessage(chat,answer);
+ return true;
+}
+
 async function handleManagerCommand(chatId: number, inputText: string): Promise<void> {
   const today = new Date(Date.now()+10800000).toISOString().slice(0, 10);
   let request:ReturnType<typeof reportRequest>;
@@ -649,7 +711,7 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  const [op,ref='',num='0']=action.split(':');
  const i=Number(num);
  if(!Number.isSafeInteger(i)||i<0||i>99999)return deny();
- if(op==='home'||op==='reports')return display('⚽ شوتر · '+roleNames[role]+'\n'+(role==='receptionist'?'يمكنك تسجيل الحضور الجديد فقط.':role==='parent'?'بوابة ولي الأمر تعرض بيانات أبنائك والتقييمات المنشورة لهم.':role==='coach'?'تظهر لك فرقك ولاعبوك فقط.':'اختر الخدمة أو اكتب اسمها بالعربية.')+'\nجميع تقارير اليوم بتوقيت البحرين.',menuKeys(role));
+ if(op==='home'||op==='reports')return display('⚽ شوتر · '+roleNames[role]+'\n'+(role==='receptionist'?'يمكنك تسجيل الحضور الجديد فقط.':role==='parent'?'بوابة ولي الأمر تعرض بيانات أبنائك والتقييمات المنشورة لهم.':role==='coach'?'تظهر لك فرقك ولاعبوك فقط.':role==='manager'?'🧠 اسأل المدير الذكي كتابة أو بصوتك. للأمثلة اضغط /smart':'اختر الخدمة أو اكتب اسمها بالعربية.')+'\nجميع تقارير اليوم بتوقيت البحرين.',menuKeys(role));
  if(op==='status')return display('✅ حساب شوتر مرتبط · '+roleNames[role]+'\nتُراجع صلاحياتك مع كل طلب.',[home()]);
  if(op==='d'||(op==='r'&&Object.hasOwn(daily,ref))){
   if(i>9999||!allowed(role,ref))return deny();
@@ -818,13 +880,14 @@ Deno.serve(async (req) => {
     let inputText = message.text ?? "";
     if (!inputText && message?.voice) {
       const voiceMessage = message.voice;
-      const transcribed = await telegramVoiceToText(voiceMessage);
+      const transcribed = await telegramVoiceToText(voiceMessage).catch(()=>null);
       if (!transcribed) {
         await sendMessage(chatId, "تعذر تحويل الرسالة الصوتية إلى نص.");
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }
       inputText = transcribed;
     }
+    if(await smartManager(chatId,telegramIdentity.user_id,inputText))return Response.json({ok:true});
     const voiceAction=command(inputText);
     if(voiceAction)await rollView(chatId,voiceAction);
     else await handleManagerCommand(chatId, inputText);
