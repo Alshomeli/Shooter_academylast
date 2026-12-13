@@ -19,9 +19,18 @@ test('query scope is enforced before requesting table rows',()=>{
  }
 });
 test('provider and fallback use scoped data, not full snapshot',()=>{
- assert.match(source,/JSON\.stringify\(\{persona,question:q,snapshot:scopedSnapshot\}\)/);
+ assert.match(source,/:\{persona,question:q,snapshot:scopedSnapshot\}/);
+ assert.match(source,/JSON\.stringify\(payload\)/);
  assert.match(source,/const fallbackData=scopedSnapshot;/);
  assert.match(source,/const scopedSnapshot=scopedSnapshots\[persona\]/);
  assert.match(source,/financial:\{finance:snapshot\.finance\}/);
  assert.match(source,/training:\{training:snapshot\.training,attendance:snapshot\.attendance,teams:/);
+});
+
+test('reconciled production coaching features preserve safe research and local fallback',()=>{
+ assert.match(source,/function coachingFallback\(/);
+ assert.match(source,/function searchTavilyCoaching\(/);
+ assert.match(source,/if\(legacyPublicResearch\)return \[\];/);
+ assert.match(source,/researchRequested\?\{persona,question:safeCoachingQuery\(q\),publicSources:/);
+ assert.match(source,/designingPlan\?coachingFallback\(q,lang\):localReply\(\)/);
 });
