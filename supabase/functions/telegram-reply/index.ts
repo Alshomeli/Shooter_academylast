@@ -62,11 +62,6 @@ async function fetchTelegramIdentity(chatId: number): Promise<LinkedIdentity | n
   return row && row.role ? row : null;
 }
 
-const DISPATCH_SECRET = optionalServerEnv("TELEGRAM", "DISPATCH", "SECRET");
-
-async function isAuthorizedDispatch(secret: string | null): Promise<boolean> {
-  return Boolean(secret && DISPATCH_SECRET && secret === DISPATCH_SECRET);
-}
 
 const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY");
 const GPT_MODEL = optionalServerEnv("OPENAI", "GPT", "MODEL") ?? "gpt-5.6-luna";
@@ -410,6 +405,7 @@ const buttonPairs=(keys:Key[])=>{
  return result;
 };
 const menuKeys=(r:string):Key[][]=>[
+ ...(r==='manager'||r==='coach'?[[btn('➕ إضافة حصة','plan'),...(r==='manager'?[btn('🔔 طلبات معلّقة','pending')]:[])]]:[]),
  ...(canRecord(r)?[[btn('📋 تسجيل الحضور','sessions'),btn('طريقة التسجيل','guide')]]:[]),
  ...buttonPairs(Object.entries(daily).filter(([k])=>allowed(r,k)).map(([k,t])=>btn(t,'d:'+k))),
  ...(r==='coach'||r==='manager'?[[btn('📅 جدول الفرق','schedule'),...(r==='manager'?[btn('تقارير إضافية','more')]:[])]]:[]),
@@ -423,6 +419,8 @@ const command=(text:string)=>{
  if(['تسجيل حضور','تسجيل الحضور','تسجيل حضور اللاعبين','تسجيل الحضور للاعبين','حضور','الحضور','التحضير','تحضير','تحضير اللاعبين','حصة اليوم','/attendance','/rollcall'].includes(q))return 'sessions';
  if(['الجدول','جدول الفرق','جدول التدريب','جدول التدريبات','/schedule'].includes(q))return 'schedule';
  if(['إنهاء الحصة','انهاء الحصة','إنهاء حصة الفريق','/finish'].includes(q))return 'finish';
+ if(['حصة جديدة','إضافة حصة','اضافة حصة','إضافة حصة تدريبية','اضافة حصة تدريبية','إنشاء حصة','انشاء حصة','/newtraining','/session'].includes(q))return 'plan';
+ if(['الموافقات','التنبيهات','الطلبات المعلقة','طلبات معلقة','طلبات التسجيل','/pending','/alerts'].includes(q))return 'pending';
  if(['حالة الربط','/status'].includes(q))return 'status';
  if(['التقارير','تقارير','/reports'].includes(q))return 'reports';
  if(['تقارير إضافية','/more'].includes(q))return 'more';
@@ -481,9 +479,143 @@ function renderDigest(v:Digest,k:string,page:number){
  keys.push([btn('تحديث التقرير','d:'+k+':'+page),...home()]);
  return {text:lines.join('\n\n'),keys};
 }
+
+type AlertData={error?:string;skip?:boolean;claim?:string;chat?:string;reg:number;proof:number;oldest?:string;newreg?:number;newproof?:number;reminders?:number;ok?:boolean};
+type LinkKey={text:string;url:string};
+function pendingView(z:AlertData){
+ const lines=[z.claim?'🔔 شوتر · متابعة الموافقات':'📥 بانتظار مراجعة الإدارة'];
+ if(z.newreg)lines.push('طلبات تسجيل بانتظار الموافقة الآن · '+z.newreg);
+ if(z.newproof)lines.push('إثباتات دفع واردة · '+z.newproof);
+ if(z.reminders)lines.push('⏳ تذكير بعد ساعتين · '+z.reminders+' من الطلبات ما زالت معلّقة');
+ const keys:Array<Array<Key|LinkKey>>=[];
+ if(z.reg)keys.push([{text:'مراجعة تسجيل اللاعبين',url:'https://shooter.academy/?tab=registration-admin'}]);
+ if(z.proof)keys.push([{text:'مراجعة إثباتات الدفع',url:'https://shooter.academy/?tab=subscriptions'}]);
+ lines.push(z.reg+z.proof?'\nإجمالي المعلّق\nطلبات التسجيل · '+z.reg+'\nإثباتات الدفع · '+z.proof:'✅ لا توجد طلبات معلّقة.');
+ if(z.oldest)lines.push('أقدم طلب · '+z.oldest+' بتوقيت البحرين');
+ keys.push([btn('تحديث المعلّق','pending'),...home()]);
+ return {text:lines.join('\n'),keys};
+}
+async function deliverPending(secret:string|null){
+ if(!secret||secret.length>512)return new Response('unauthorized',{status:401});
+ const p_digest=await sha256Hex(secret);
+ const call=(p_op:string,p_claim?:string)=>callRpc<AlertData>('shooter_alerts_v1',{p_op,p_digest,p_claim});
+ const batch=await call('claim').catch(()=>null);
+ if(batch?.error)return new Response('unauthorized',{status:401});
+ if(batch?.skip)return Response.json({ok:true,empty:true});
+ if(!batch?.claim||!batch.chat||!/^[1-9]\d+$/.test(batch.chat))return new Response(null,{status:503});
+ const view=pendingView(batch);
+ let sent=false;
+ try{
+  const r=await fetch('https://api.telegram.org/bot'+TELEGRAM_BOT_TOKEN+'/sendMessage',{
+   method:'POST',headers:{'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
+   body:JSON.stringify({chat_id:batch.chat,text:view.text,protect_content:true,reply_markup:{inline_keyboard:view.keys}})});
+  const response=await r.json();
+  sent=r.ok&&response.ok===true&&String(response.result?.chat?.id)===batch.chat;
+ }catch{}
+ const ack=await call(sent?'ack':'retry',batch.claim).catch(()=>null);
+ return Response.json({ok:sent&&!!ack?.ok},{status:sent&&ack?.ok?200:503});
+}
+
+type PlanData={error?:string;teams?:{name:string;ref:string}[];name?:string;kind?:string;days?:string[];time?:string;today?:string;recent?:string[];token?:string;repeat?:boolean;day?:string;minutes?:number;title?:string;saved?:boolean;cancelled?:boolean};
+const planTopics=[
+ ['التمرير والاستلام','تمرير ثنائي ثم استلام موجّه والتحرك إلى مساحة خالية.'],
+ ['الاستحواذ','لعبة مصغرة للحفاظ على الكرة مع زيادة خيارات التمرير.'],
+ ['الإنهاء أمام المرمى','استلام ثم تسديد من زوايا مختلفة مع تبديل الأدوار.'],
+ ['التنظيم الدفاعي','تغطية المساحات والتواصل خلال مواقف دفاعية مصغرة.'],
+ ['التحول السريع','استعادة الكرة والانتقال من الدفاع للهجوم في مجموعات صغيرة.'],
+ ['المراوغة والتحكم','تحكم بالقدمين وتغيير اتجاه ثم مواجهة فردية.'],
+ ['تمركز الحارس','تغيير زاوية التمركز بحسب اتجاه الكرة وموقع المرمى.'],
+ ['استلام الحارس','التقاط كرات أرضية ومتوسطة مع تثبيت الكرة والتحكم بها.'],
+ ['توزيع الكرة للحارس','اختيار الزميل الحر وبدء الهجمة باليد أو القدم.'],
+ ['رد فعل الحارس','تتبّع مسار الكرة والتعامل مع تسديدات متدرجة الشدة.']
+];
+async function chooseFocus(pool:number[],history:number[],minutes:number){
+ const fresh=pool.filter(n=>!history.includes(n));
+ const picks=fresh.length?fresh:pool.filter(n=>n!==history[0]);
+ const prompt='اختر محور حصة كرة قدم للناشئين مدتها '+minutes+' دقيقة يكمّل المحاور السابقة ويراعي التنوع. أعد رقم الخيار فقط بالأرقام الإنجليزية. السابق من الأحدث '+history.map(n=>planTopics[n][0]).join('، ')+' . الخيارات '+picks.map(n=>n+' '+planTopics[n][0]).join('، ');
+ const gemini=optionalServerEnv('GEMINI','API','KEY');
+ const checks:string[]=[];
+ const models=[optionalServerEnv('GEMINI','TRAINING','MODEL')||'gemini-3.1-flash-lite','gemini-3.5-flash-lite'];
+ if(gemini)for(const provider of new Set(models)){
+  const url='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(provider)+':generateContent';
+  const body={contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:512,temperature:0.25}};
+  try{
+   const res=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(4500),
+     headers:{'x-goog-api-key':gemini,'content-type':'application/json'},body:JSON.stringify(body)});
+   if(!res.ok){checks.push(provider+'-'+res.status);continue}
+   const data=await res.json();
+   const raw=data.candidates?.[0]?.content?.parts?.find((p:{text?:string;thought?:boolean})=>!p.thought&&p.text)?.text;
+   const value=String(raw||'').trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));
+   if(/^\d+$/.test(value)&&picks.includes(Number(value)))return {index:Number(value),ai:true,provider,checks};
+   checks.push(provider+'-format');
+  }catch{checks.push(provider+'-unavailable')}
+ }
+ return {index:picks[0],ai:false,provider:'local',checks};
+}
+async function planView(chat:number,action:string,display:(text:string,k:Key[][])=>Promise<void>){
+ const [,op='list',ref='',date='',mins='',pick='']=action.split(':');
+ const restart=[btn('إضافة حصة','plan'),...home()];
+ const rpc=(kind:string,extra:Record<string,unknown>={})=>callRpc<PlanData>('shooter_plan_v1',{p_chat:chat,p_op:kind,p_ref:ref,...extra}).catch(()=>null);
+ const fail=(z:PlanData|null)=>{
+  const problems:Record<string,string>={duplicate:'توجد حصة لهذا الفريق في اليوم نفسه. لم تُضف حصة أخرى.',expired:'انتهت المسودة أو استُخدمت. راجع التدريبات أولًا.',date:'أعد اختيار اليوم من القائمة الحالية.',denied:'الفريق غير متاح لحسابك.'};
+  return display(problems[z?.error||'']||'تعذّر تأكيد النتيجة. راجع جدول الحصص قبل إعادة المحاولة.',[restart]);
+ };
+ if(op==='list'){
+  const z=await rpc('list');
+  if(!z?.teams)return fail(z);
+  return display(z.teams.length?'⚽ إضافة حصة · اختر الفريق':'لا توجد فرق نشطة متاحة.',[...buttonPairs(z.teams.map(t=>btn(short(t.name),'plan:dates:'+t.ref))),home()]);
+ }
+ if(op==='save'||op==='cancel'){
+  const v=await rpc(op);
+  if(v?.cancelled)return display('أُلغيت المسودة دون إنشاء حصة.',[restart]);
+  if(v?.error==='expired')return sendMessage(chat,'زر الحصة استُخدم أو انتهت صلاحيته. راجع النتيجة في الرسالة السابقة أو افتح تدريبات اليوم.');
+  if(!v?.saved)return fail(v);
+  return display(['✅ أضيفت الحصة',v.name,v.title,v.day+' · '+v.minutes+' دقيقة'].join('\n'),[...(v.day===v.today?[[btn('تسجيل الحضور','sessions')]]:[]),restart]);
+ }
+ if(!/^[a-f0-9]{16}$/.test(ref))return fail(null);
+ const fields=['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+ const label=(d:string)=>fields[new Date(d+'T00:00:00Z').getUTCDay()];
+ const normalized=(w:string)=>w.replace(/[أإآ]/g,'ا');
+ const usual=(z:PlanData,d:string)=>z.days?.some(w=>normalized(w)===normalized(label(d)));
+ if(op==='dates'){
+  const z=await rpc('dates');if(!z?.today)return fail(z);
+  const start=Date.parse(z.today+'T00:00:00Z');
+  const days=Array.from({length:14},(_,i)=>new Date(start+i*86400000).toISOString().slice(0,10));
+  return display(z.name+' · اختر التاريخ بتوقيت البحرين\n⭐ أيام التدريب المعتادة\n'+(z.days||[]).join('، '),[...buttonPairs(days.map((d,i)=>btn((usual(z,d)?'⭐ ':'')+(i===0?'اليوم':i===1?'غدًا':label(d))+' '+d.slice(5),'plan:duration:'+ref+':'+d))),restart]);
+ }
+ if(!/^\d{4}-\d\d-\d\d$/.test(date))return fail(null);
+ const z=await rpc('options',{p_day:date});
+ if(!z||z.error||!z.name)return fail(z);
+ const head=z.name+' · '+label(date)+' '+date+(usual(z,date)?'\nموعد الفريق المعتاد · '+(z.time||'غير محدد'):'\n⚠️ خارج أيام الفريق المعتادة');
+ const lengths=[45,60,75,90];
+ const path=ref+':'+date;
+ const back=[btn('تغيير التاريخ','plan:dates:'+ref),...home()];
+ if(op==='duration')return display(head+'\nاختر مدة الحصة.',[...buttonPairs(lengths.map(n=>btn(n+' دقيقة','plan:types:'+path+':'+n))),back]);
+ const minutes=Number(mins);
+ if(!lengths.includes(minutes))return fail(null);
+ const base=path+':'+minutes;
+ const pool=z.kind==='goalkeeper'?[6,7,8,9]:[0,1,2,3,4,5];
+ const history=(z.recent||[]).map(t=>pool.find(n=>t.includes(planTopics[n][0])||t.includes(planTopics[n][0].split(' ')[0]))).filter((x):x is number=>x!=null);
+ if(op==='types')return display(head+' · '+minutes+' دقيقة\nاختر نوع الحصة. 🔁 يعني أنه تكرر مؤخرًا.',[
+  [btn('✨ اقتراح بالذكاء الاصطناعي','plan:suggest:'+base)],
+  ...buttonPairs(pool.map(n=>btn((history.includes(n)?'🔁 ':'')+planTopics[n][0],'plan:preview:'+base+':'+n))),
+  [btn('تغيير المدة','plan:duration:'+path),...home()]]);
+ if(!['preview','suggest'].includes(op))return fail(null);
+ const answer=op==='suggest'?await chooseFocus(pool,history,minutes):{index:Number(pick),ai:false};
+ if(!pool.includes(answer.index))return fail(null);
+ const [title,objective]=planTopics[answer.index];
+ const out=await rpc('preview',{p_day:date,p_minutes:minutes,p_title:title,p_goal:objective});
+ if(!out?.token)return fail(out);
+ const source=op==='preview'?'مراجعة الحصة':answer.ai?'✨ اقتراح الذكاء الاصطناعي':'اقتراح محلي للتنويع · الذكاء الاصطناعي غير متاح حاليًا';
+ const repeat=out.repeat||history.includes(answer.index);
+ return display([source,head,minutes+' دقيقة · '+title,objective,repeat?'🔁 تكرر المحور مؤخرًا. يمكنك تغييره قبل الحفظ.':'','المسودة صالحة ٢٠ دقيقة.'].filter(Boolean).join('\n'),[
+ [btn('تأكيد إضافة الحصة','plan:save:'+out.token)],
+ [btn('تغيير النوع','plan:types:'+base),btn('إلغاء','plan:cancel:'+out.token)]]);
+}
+
 async function rollView(chatId:number,action:string,messageId?:number,verified?:LinkedIdentity|null){
- const display=async(text:string,keys:Key[][]=[])=>{
-  const body:Record<string,unknown>={chat_id:chatId,text,reply_markup:inlineKeyboard(keys)};
+ const display=async(text:string,keys:Array<Array<Key|LinkKey>>=[])=>{
+  const body:Record<string,unknown>={chat_id:chatId,text,reply_markup:{inline_keyboard:keys}};
   if(!messageId)body.protect_content=true;
   if(messageId)body.message_id=messageId;
   const method=messageId?'editMessageText':'sendMessage';
@@ -503,6 +635,17 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  const role=identity.role||'';
  const deny=()=>display('هذا الخيار غير متاح لدورك في شوتر. افتح القائمة لعرض صلاحيات حسابك.',[home()]);
  if(!Object.hasOwn(roleNames,role)||!identity.user_id)return deny();
+ if(action==='pending'){
+  if(role!=='manager')return deny();
+  const r=await callRpc<AlertData>('shooter_alerts_v1',{p_op:'pending',p_chat:chatId}).catch(()=>null);
+  if(!r||r.error)return display('تعذر تحميل المعلّق الآن.',[home()]);
+  const v=pendingView(r);
+  return display(v.text,v.keys);
+ }
+ if(action==='plan'||action.startsWith('plan:')){
+  if(role!=='coach'&&role!=='manager')return deny();
+  return planView(chatId,action,display);
+ }
  const [op,ref='',num='0']=action.split(':');
  const i=Number(num);
  if(!Number.isSafeInteger(i)||i<0||i>99999)return deny();
@@ -547,6 +690,7 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  let v:View|null=null;
  try{v=await callRpc<View>('shooter_rollcall_v1',{p_chat:chatId,p_op:op,p_ref:ref,p_index:i});}catch{}
  if(!v)return display('تعذّر تأكيد النتيجة. افتح الحصة مجددًا وراجع حالاتها قبل تكرار المحاولة.',[retry,home()]);
+ if(messageId&&v.error==='expired')return sendMessage(chatId,'هذا الزر استُخدم أو انتهت صلاحية المسودة. تابع من آخر قائمة محدثة أو اكتب «تسجيل الحضور».');
  if(v.error){
   const msgs:Record<string,string>={create_only:'يتيح حساب الاستقبال إضافة سجلات جديدة فقط.',denied:'الحساب لا يملك صلاحية الحضور.',empty:'لا يوجد لاعبون نشطون مؤهلون للحصة.',expired:'تم استخدام الزر أو انتهت صلاحية المسودة.',unavailable:'الحصة غير متاحة أو مغلقة.',changed:'تغيّرت سجلات الحصة. راجع أحدث نسخة قبل الحفظ.',review:'راجع التغييرات أولًا.'};
   return display(msgs[v.error]||'تعذّر تنفيذ الطلب.',[retry,home()]);
@@ -557,7 +701,7 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  if(v.sessions){
   const open=v.sessions.filter(s=>s.status==='scheduled');
   const closed=v.sessions.filter(s=>s.status!=='scheduled').map(s=>short(s.team)+' · '+(s.status==='completed'?'مكتملة':'ملغاة'));
-  return display(['📋 حصص اليوم · '+v.date,open.length?'اختر حصة لتسجيل الحضور.':'لا توجد حصة مفتوحة لك اليوم. تأكد من إنشاء الحصة في لوحة شوتر يوم التدريب.',...closed].join('\n'),[...open.map(s=>[btn(short(s.team,22)+' · '+short(s.title,24)+' '+(s.time||''),'open:'+s.ref)]),...(role==='receptionist'?[]:[[btn('جدول الفرق','schedule')]]),home()]);
+  return display(['📋 حصص اليوم · '+v.date,open.length?'اختر حصة لتسجيل الحضور.':'لا توجد حصة مفتوحة لك اليوم. تأكد من إنشاء الحصة في لوحة شوتر يوم التدريب.',...closed].join('\n'),[...open.map(s=>[btn(short(s.team,22)+' · '+short(s.title,24)+' '+(s.time||''),'open:'+s.ref)]),...(role==='receptionist'?[]:[[btn('إضافة حصة','plan'),btn('جدول الفرق','schedule')]]),home()]);
  }
  const all=v.people||[], token=v.token;
  if(!token||!all.length)return display('تعذّر تحميل القائمة.',[retry,home()]);
@@ -606,7 +750,7 @@ Deno.serve(async (req) => {
   const secretHeader = req.headers.get("X-Telegram-Bot-Api-Secret-Token");
   const dispatchSecretHeader = req.headers.get("X-Shooter-Dispatch-Secret");
   const fromTelegram=await isAuthorizedWebhookSecret(secretHeader);
-  if (!fromTelegram && !(await isAuthorizedDispatch(dispatchSecretHeader))) {
+  if (!fromTelegram && (!dispatchSecretHeader || dispatchSecretHeader.length>512)) {
     return new Response("unauthorized", { status: 401 });
   }
 
@@ -618,7 +762,7 @@ Deno.serve(async (req) => {
   }
 
   if (payload.action === "flush_registration_notifications") {
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    return deliverPending(dispatchSecretHeader);
   }
 
   if (!fromTelegram) return new Response("unauthorized", {status:401});
