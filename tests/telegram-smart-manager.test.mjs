@@ -69,7 +69,7 @@ const deno={env:{get:()=> 'stub'},serve:f=>handler=f};
 async function mock(url,args){
  if(url.includes('/getFile?')){voices++;return Response.json({ok:true,result:{file_path:'test.oga'}})}
  if(url.includes('/file/bot'))return new Response('sample');
- if(url.includes('/audio/transcriptions'))return Response.json({text:'كم إجمالي الاشتراكات المتأخرة؟'});
+ if(url.includes('generativelanguage.googleapis.com'))return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'كم إجمالي الاشتراكات المتأخرة؟'}]}}]});
  const b=JSON.parse(args.body);
  if(url.endsWith('/telegram_identity'))return Response.json([{role,user_id:actor}]);
  if(url.endsWith('/shooter_manager_insight_v1')){
