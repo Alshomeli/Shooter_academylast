@@ -310,7 +310,88 @@ function smartReply(topic:string,z:Insight,year?:number){
  return [topic==='absence'?'غابوا دون عذر في آخر ٣ حصص مكتملة لفريقهم الحالي · '+z.total:'فرق ينقصها تقييم منشور من مدرب الفريق هذا الشهر · '+z.total,
  ...rows.map(r=>r.name+' — '+r.team+(r.n?' · عدد اللاعبين '+r.n:'')),...(z.total>rows.length?['عرض أول '+rows.length+' نتيجة فقط']:[])].join('\n');
 }
-async function smartManager(chat:number,actor:string,input:string){
+// Munqidh is opt-in. Model output is always display text, never a command.
+type AgentSession={active?:boolean;error?:string;duplicate?:boolean;busy?:boolean;voice?:boolean;token?:string;history?:unknown[];facts?:Record<string,unknown>};
+async function agentAnswer(question:string,session:AgentSession){
+ const rules='أنت المنقذ، مساعد مدير أكاديمية شوتر لكرة القدم. أجب بلغة السائل وبعربية بحرينية واضحة عند استخدامها. قدم إجابة عملية ومباشرة. استخدم facts وحدها لأرقام الأكاديمية. التاريخ بتوقيت البحرين. month.marked هو الحضور والغياب دون الأعذار. لا تخترع أسماء أو أسبابا أو معلومات غير متاحة. ميّز المقترحات عن الوقائع. السياق السابق مرجع للحوار فقط. لا تملك صلاحية تغيير السجلات أو إرسال الرسائل أو التصفح. لا تدع تنفيذ إجراء. اقترح /smart للتقارير الفردية و /menu للعمليات المؤكدة. لا تطلب بيانات شخصية. لا تتجاوز ١٥٠٠ حرف.';
+ const input=JSON.stringify({history:session.history,facts:session.facts,question});
+ const key=optionalServerEnv('GEMINI','API','KEY');
+ if(key)try{
+  const model=optionalServerEnv('GEMINI','AGENT','MODEL')||'gemini-2.5-flash';
+  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(10500),headers:{'content-type':'application/json','x-goog-api-key':key},
+   body:JSON.stringify({system_instruction:{parts:[{text:rules}]},contents:[{role:'user',parts:[{text:input}]}],generationConfig:{temperature:0.2,maxOutputTokens:1800}})});
+  if(res.ok){
+   const candidate=(await res.json()).candidates?.[0];
+   const answer=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text:string})=>p.text).join('').trim();
+   if(candidate?.finishReason==='STOP'&&answer&&answer.length<=3200)return answer as string;
+  }
+ }catch{/* try configured alternative */}
+ if(OPENAI_API_KEY)try{
+  const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+   headers:{Authorization:'Bearer '+OPENAI_API_KEY,'content-type':'application/json'},
+   body:JSON.stringify({model:optionalServerEnv('OPENAI','AGENT','MODEL')||'gpt-4.1-mini',store:false,instructions:rules,input,max_output_tokens:1500})});
+  if(res.ok){
+   const data=await res.json();
+   const answer=data.output?.flatMap((m:{content?:unknown[]})=>m.content??[]).filter((p:{type:string})=>p.type==='output_text').map((p:{text:string})=>p.text).join('').trim();
+   if(data.status==='completed'&&answer&&answer.length<=3200)return answer as string;
+  }
+ }catch{/* Never invent a response when offline. */}
+ return 'تعذر الاتصال بالمساعد الآن. التقارير المباشرة متاحة من /smart والقائمة من /menu.';
+}
+async function agentSpeak(chat:number,answer:string){
+ if(!OPENAI_API_KEY||!TELEGRAM_BOT_TOKEN||answer.length>4000)return false;
+ try{
+  const res=await fetch('https://api.openai.com/v1/audio/speech',{method:'POST',redirect:'error',signal:AbortSignal.timeout(22000),
+   headers:{Authorization:'Bearer '+OPENAI_API_KEY,'content-type':'application/json'},
+   body:JSON.stringify({model:optionalServerEnv('OPENAI','SPEECH','MODEL')||'gpt-4o-mini-tts',voice:'coral',input:answer,response_format:'mp3',instructions:'Read the complete text verbatim. For Arabic use a calm Bahraini accent. Do not summarize or add words.'})});
+  if(!res.ok||!res.headers.get('content-type')?.startsWith('audio/'))return false;
+  const audio=await res.blob();
+  if(!audio.size||audio.size>16000000)return false;
+  const form=new FormData();
+  form.append('chat_id',String(chat));form.append('protect_content','true');
+  form.append('voice',audio,'munqidh.mp3');form.append('caption','المنقذ · صوت مولّد بالذكاء الاصطناعي');
+  const sent=await fetch('https://api.telegram.org/bot'+TELEGRAM_BOT_TOKEN+'/sendVoice',{method:'POST',body:form,redirect:'error',signal:AbortSignal.timeout(12000)});
+  return sent.ok&&(await sent.json()).ok===true;
+ }catch{return false}
+}
+async function agentTurn(message:TelegramMessage,actor:string,input:string){
+ const chat=message.chat.id;
+ const cmd=input.trim().toLowerCase().replace(/^(\/\w+)@\w+$/,'$1');
+ const controls:Record<string,string>={'/agent':'start','/forget':'stop','/text':'text','/voice':'voice'};
+ const op=Object.hasOwn(controls,cmd)?controls[cmd]:'ask';
+ const rpc=(p_op:string,extra:Record<string,unknown>={})=>callRpc<AgentSession>('munqidh_v1',{p_chat:chat,p_actor:actor,p_message:message.message_id,p_op,...extra}).catch(()=>null);
+ const session=await rpc(op);
+ if(session?.duplicate)return true;
+ if(session?.busy){await sendMessage(chat,'أكمل الإجابة السابقة، أعد سؤالك بعد لحظات.');return true}
+ if(op!=='ask'){
+  const notice=!session||session.error?'تعذّر فتح الجلسة. تحقق من ربط حساب المدير.':
+   op==='stop'?'أغلقت جلسة المنقذ ومسحت سياقها. رسائل تلغرام تبقى في المحادثة.':
+   !session.active?'ابدأ جلسة جديدة عبر /agent':
+   op==='start'?'أنا المنقذ 🧠 اسألني كتابة أو بصوتك عن شوتر. مثال «شلون وضع الأكاديمية اليوم؟» ثم «شنو أتابع أول؟»\nأحتفظ بآخر ٤ تبادلات حتى ٢٠ دقيقة من الخمول. تُعالَج الأسئلة والسياق والمؤشرات لدى خدمات الذكاء الاصطناعي، والصوت لدى OpenAI. تجنب المعلومات الشخصية. الرد الصوتي اصطناعي.\n/text للنص فقط · /voice للصوت والنص · /forget لمسح الجلسة. لا أغيّر السجلات من الحوار.':
+   op==='voice'?'فعّلت الصوت والنص.':'فعّلت النص فقط.';
+  await sendMessage(chat,notice);return true;
+ }
+ if(!session?.active||!session.token)return false;
+ const intent=smartIntent(input);
+ const local=!!intent;
+ let answer='';
+ if(input.length>1200)answer='اختصر السؤال إلى ١٢٠٠ حرف أو أقل.';
+ else if(intent){
+  await smartManager(chat,actor,input,async text=>{answer=text});
+ }else if(/\b\d{8,}\b|[٠-٩]{8,}|\S+@\S+\.\S+/.test(input)){
+  answer='احذف الأرقام الشخصية ومعلومات الاتصال من السؤال وأعد المحاولة.';
+ }else answer=await agentAnswer(input,session);
+ const turn=local||input.length>1200||answer.startsWith('احذف الأرقام')?
+  {topic:intent?.topic??'private'}:{question:input,answer};
+ const saved=await rpc('save',{p_token:session.token,p_turn:turn});
+ if(!saved?.active)return true;
+ await sendMessage(chat,answer);
+ if(session.voice&&!(await agentSpeak(chat,answer)))await sendMessage(chat,'تعذّر تشغيل الصوت. الإجابة كاملة في الرسالة السابقة. استخدم /text لإيقاف الصوت.');
+ return true;
+}
+
+async function smartManager(chat:number,actor:string,input:string,respond?:(answer:string)=>Promise<void>){
  const intent=smartIntent(input);
  if(!intent)return false;
  const {topic,year}=intent;
@@ -322,7 +403,7 @@ async function smartManager(chat:number,actor:string,input:string){
   const data=await callRpc<Insight>('shooter_manager_insight_v1',{p_chat:chat,p_actor:actor,p_topic:topic,p_year:year??null}).catch(()=>null);
   if(data)answer=smartReply(topic,data,year);
  }
- await sendMessage(chat,answer);
+ if(respond)await respond(answer);else await sendMessage(chat,answer);
  return true;
 }
 
@@ -711,7 +792,7 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  const [op,ref='',num='0']=action.split(':');
  const i=Number(num);
  if(!Number.isSafeInteger(i)||i<0||i>99999)return deny();
- if(op==='home'||op==='reports')return display('⚽ شوتر · '+roleNames[role]+'\n'+(role==='receptionist'?'يمكنك تسجيل الحضور الجديد فقط.':role==='parent'?'بوابة ولي الأمر تعرض بيانات أبنائك والتقييمات المنشورة لهم.':role==='coach'?'تظهر لك فرقك ولاعبوك فقط.':role==='manager'?'🧠 اسأل المدير الذكي كتابة أو بصوتك. للأمثلة اضغط /smart':'اختر الخدمة أو اكتب اسمها بالعربية.')+'\nجميع تقارير اليوم بتوقيت البحرين.',menuKeys(role));
+ if(op==='home'||op==='reports')return display('⚽ شوتر · '+roleNames[role]+'\n'+(role==='receptionist'?'يمكنك تسجيل الحضور الجديد فقط.':role==='parent'?'بوابة ولي الأمر تعرض بيانات أبنائك والتقييمات المنشورة لهم.':role==='coach'?'تظهر لك فرقك ولاعبوك فقط.':role==='manager'?'🧠 اسأل المدير الذكي كتابة أو بصوتك. للمحادثة /agent وللأمثلة /smart':'اختر الخدمة أو اكتب اسمها بالعربية.')+'\nجميع تقارير اليوم بتوقيت البحرين.',menuKeys(role));
  if(op==='status')return display('✅ حساب شوتر مرتبط · '+roleNames[role]+'\nتُراجع صلاحياتك مع كل طلب.',[home()]);
  if(op==='d'||(op==='r'&&Object.hasOwn(daily,ref))){
   if(i>9999||!allowed(role,ref))return deny();
@@ -887,10 +968,10 @@ Deno.serve(async (req) => {
       }
       inputText = transcribed;
     }
-    if(await smartManager(chatId,telegramIdentity.user_id,inputText))return Response.json({ok:true});
     const voiceAction=command(inputText);
     if(voiceAction)await rollView(chatId,voiceAction);
-    else await handleManagerCommand(chatId, inputText);
+    else if(await agentTurn(message,telegramIdentity.user_id,inputText))return Response.json({ok:true});
+    else if(!await smartManager(chatId,telegramIdentity.user_id,inputText))await handleManagerCommand(chatId, inputText);
     return Response.json({ok:true});
   }
   await rollView(chatId,'home',undefined,telegramIdentity);
