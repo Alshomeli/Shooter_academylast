@@ -568,6 +568,7 @@ async function planView(chat:number,action:string,display:(text:string,k:Key[][]
  if(op==='save'||op==='cancel'){
   const v=await rpc(op);
   if(v?.cancelled)return display('أُلغيت المسودة دون إنشاء حصة.',[restart]);
+  if(v?.error==='expired')return sendMessage(chat,'زر الحصة استُخدم أو انتهت صلاحيته. راجع النتيجة في الرسالة السابقة أو افتح تدريبات اليوم.');
   if(!v?.saved)return fail(v);
   return display(['✅ أضيفت الحصة',v.name,v.title,v.day+' · '+v.minutes+' دقيقة'].join('\n'),[...(v.day===v.today?[[btn('تسجيل الحضور','sessions')]]:[]),restart]);
  }
@@ -689,6 +690,7 @@ async function rollView(chatId:number,action:string,messageId?:number,verified?:
  let v:View|null=null;
  try{v=await callRpc<View>('shooter_rollcall_v1',{p_chat:chatId,p_op:op,p_ref:ref,p_index:i});}catch{}
  if(!v)return display('تعذّر تأكيد النتيجة. افتح الحصة مجددًا وراجع حالاتها قبل تكرار المحاولة.',[retry,home()]);
+ if(messageId&&v.error==='expired')return sendMessage(chatId,'هذا الزر استُخدم أو انتهت صلاحية المسودة. تابع من آخر قائمة محدثة أو اكتب «تسجيل الحضور».');
  if(v.error){
   const msgs:Record<string,string>={create_only:'يتيح حساب الاستقبال إضافة سجلات جديدة فقط.',denied:'الحساب لا يملك صلاحية الحضور.',empty:'لا يوجد لاعبون نشطون مؤهلون للحصة.',expired:'تم استخدام الزر أو انتهت صلاحية المسودة.',unavailable:'الحصة غير متاحة أو مغلقة.',changed:'تغيّرت سجلات الحصة. راجع أحدث نسخة قبل الحفظ.',review:'راجع التغييرات أولًا.'};
   return display(msgs[v.error]||'تعذّر تنفيذ الطلب.',[retry,home()]);
