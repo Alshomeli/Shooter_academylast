@@ -915,6 +915,10 @@ export default function App() {
             </ErrorBoundary>
           </div>
         </main>
+        {activeRole===currentUser.role && ['manager','coach','accountant','receptionist'].includes(activeRole) &&
+          <ErrorBoundary key={'voice:'+currentUser.authUserId+':'+activeRole+':'+lang} lang={lang}>
+            <Suspense fallback={null}><Munqidh role={activeRole} ar={lang==='ar'}/></Suspense>
+          </ErrorBoundary> 
       </div>
     </div>
   );
@@ -929,6 +933,8 @@ function supabaseUnsubscribe(channel: ReturnType<typeof db.subscribe>) {
 
 
 
+
+const Munqidh = lazy(() => import('@/components/Munqidh'));
 
 function ReturnToPublicHome() {
   useEffect(() => { window.location.replace('/'); }, []);
