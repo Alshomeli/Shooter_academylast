@@ -119,7 +119,7 @@ const teamLabels=new Map(teams.map((t:any)=>[t.id,t.age_group]));
 const unpaidByTeam=new Map<string,{count:number;amount:number}>();
 for(const sub of unpaid){const label=String(teamLabels.get(playerTeams.get(sub.player_id))||"unknown");const group=unpaidByTeam.get(label)||{count:0,amount:0};group.count++;group.amount+=Number(sub.amount)||0;unpaidByTeam.set(label,group)}
 // Named financial records are rendered locally, never included in the Gemini payload.
-if(persona==="financial" && /(?:غير\s+مدفوع|لم\s+يدفع|ما\s+دفع|unpaid)/i.test(q) && /(?:أسماء|اسماء|اسم|قائمة|names?|list)/i.test(q)){
+if(persona==="financial" && /(?:غير\s+مدفوع|غير\s+مسدد|لم\s+(?:يدفع|يسدد)|ما\s+دفع|unpaid)/i.test(q) && /(?:أسماء|اسماء|اسم|قائمة|من\s+هم|من\s+لم|فئاتهم|كل\s+لاعب|names?|list|who)/i.test(q)){
   const visibleIds=Array.from(new Set(unpaid.map((s:any)=>s.player_id).filter(Boolean)));
   const {data:namedPlayers,error:namesError}=visibleIds.length?await sb.from("players").select("id,name").in("id",visibleIds):{data:[],error:null};
   if(namesError)return json({error:"data_source_unavailable",sources:["players"]},503,o);
@@ -133,7 +133,7 @@ if(persona==="financial" && /(?:غير\s+مدفوع|لم\s+يدفع|ما\s+دف�
   return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
 }
 const scopedSnapshots={
- financial:{finance:{...snapshot.finance,unpaidByTeam:Array.from(unpaidByTeam,([ageGroup,v])=>({ageGroup,count:v.count,amount:Math.round(v.amount*1000)/1000}))}},
+ financial:{...(m.role==="manager"?{players:{total:snapshot.players.total,active:snapshot.players.active,inactive:snapshot.players.inactive}}:{}),finance:{...snapshot.finance,unpaidByTeam:Array.from(unpaidByTeam,([ageGroup,v])=>({ageGroup,count:v.count,amount:Math.round(v.amount*1000)/1000}))}},
  operations:{players:{total:snapshot.players.total,active:snapshot.players.active,inactive:snapshot.players.inactive,byPosition:snapshot.players.byPosition,byTeam:snapshot.players.byTeam},organization:snapshot.organization,attendance:snapshot.attendance,registrations:snapshot.registrations},
  documents:{players:{total:snapshot.players.total},documents:snapshot.documents},
  communication:{players:{total:snapshot.players.total,active:snapshot.players.active}},
