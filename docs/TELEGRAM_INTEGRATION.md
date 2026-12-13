@@ -1,50 +1,41 @@
-# Telegram Manager integration
+# Shooter Telegram operations
 
-## Current state
+## الربط والاستخدام
 
-The development branch is healthy and rebuilds all migrations successfully. `telegram-reply` is now the read-only Telegram Manager v1.
+افتح بطاقة Telegram التشغيلي في حساب شوتر وولّد رمزًا لمرة واحدة. انسخ الأمر كاملًا إلى المحادثة الخاصة مع البوت خلال عشر دقائق. لا تشارك الرمز أو ترسله إلى مجموعة. اكتب «مساعدة» لتظهر لك الأزرار المناسبة لدورك. إذا تغيّر دورك، افصل الربط القديم من المنصة وأعد الربط.
 
-Security model:
+| الأمر | ما يفعله |
+| --- | --- |
+| `/start` أو `/help` أو `/reports` | فتح قائمة الحساب |
+| `/summary` | ملخص اليوم حسب دورك |
+| `/stats` | سجلات الحضور والغياب والأعذار اليوم |
+| `/attendance` | فتح حصص اليوم لتسجيل الحضور |
+| `/subscriptions` | اشتراكات تبدأ أو تنتهي اليوم مع حالتها |
+| `/payments` | الإيرادات المسجّلة اليوم للإدارة والمحاسبة، أو اشتراكات الأبناء المدفوعة اليوم لولي الأمر |
+| `/trainings` | حصص اليوم المجدولة والمكتملة والملغاة |
+| `/ratings` أو `/rated` | سجل التقييمات من الأحدث أو تقييمات اليوم |
+| `/schedule` | جدول الفرق الأسبوعي |
+| `/status` أو `/whoami` | عرض حالة الربط أو معرّف المحادثة |
+| `/link` | الربط باستخدام الأمر المنسوخ من المنصة |
 
-- Telegram calls the webhook without a Supabase user JWT, so `verify_jwt = false` is required.
-- Every request must pass `X-Telegram-Bot-Api-Secret-Token`.
-- Administrative summaries are restricted to private chats.
-- Allowed chats can be configured server-side in `TELEGRAM_MANAGER_CHAT_IDS`.
-- The initial manager is bootstrapped using a one-way SHA-256 digest of the approved chat ID; the raw chat ID is not committed to source control.
-- Bot token, webhook secret, and Supabase service role key stay in Edge Function secrets.
-- The function does not expose player names, guardian details, national IDs, notes, or contact information.
-- Telegram Manager v1 performs no inserts, updates, deletes, or RPC mutations.
+اختر الحصة المفتوحة واضغط اسم كل لاعب لتعديل حالته. يمكنك تحديد الغائبين وأصحاب الأعذار أولًا ثم اختيار «الباقون حاضرون» لملء الحالات الفارغة. راجع الصفحات قبل تأكيد الحفظ. يظل التعديل مسودة لمدة عشرين دقيقة. عند تغيّر قائمة اللاعبين أو الحضور على جهاز آخر، افتح الحصة من جديد. يمكن لمدرب الفريق المسؤول اختيار «إنهاء حصة الفريق» بعد اكتمال الحضور وتأكيد الحصة المحددة.
 
-## Commands
+## Access and data
 
-- `/whoami` — returns the Telegram chat/user IDs needed for server-side authorization setup.
-- `ملخص اليوم` or `/summary` — active-player count, unpaid subscriptions, subscriptions ending today, and today's recorded income total.
-- `من دفع اليوم؟` or `/payments` — today's income transaction count and total, without player-identifying details.
-- `اشتراكات تنتهي اليوم` or `/expiring` — counts expiring today and during the next seven days.
-- `مساعدة` or `/help` — command help.
+- All six reports use Bahrain local dates. Attendance counts records, including multiple sessions for one player. Training times are the team's usual times. A weekly schedule does not create training records.
+- Managers have all six reports, recording, the weekly schedule and additional reports. Coaches can access their own teams, eligible players, attendance and evaluations. Assistant and goalkeeper coaches follow the existing platform scope helpers. Only the assigned team coach can explicitly close a team session.
+- Accountants have financial summaries, subscriptions and payments. Receptionists see attendance and can add missing entries. Only managers and scoped coaches may correct recorded attendance.
+- Parents see only their children's data, published evaluations and paid subscriptions. No transaction ledger or editing controls are exposed to parents.
+- The provider command picker is shared across private chats. The inline menu filters by role. The backend rechecks current membership, chat identity and scope even for old buttons. A role change disables the old link until relinking.
+- A save requires a reviewed, unexpired draft token for this chat and user. Replayed buttons and changed rosters fail closed. A draft never represents saved attendance.
 
-## Required secret
+## Deployment and verification
 
-Set `TELEGRAM_MANAGER_CHAT_IDS` to a comma-separated allowlist of authorized private Telegram chat IDs.
+Apply the two matching database migrations before the handler. Deploy only `telegram-reply` for an isolated bot release. Preserve the provider webhook and callback updates. The provider uses `verify_jwt = false` and its own secret header. The server accepts the configured webhook secret or verifies a digest against the configured Vault entry. Keep the bot token, service role key, provider secret and any legacy manager chat list on the server. A legacy allowlist entry alone grants no report access.
 
-For future managers, place the approved chat ID in the Edge Function secret. Do not authorize based on Telegram username. The initial approved manager does not need `/whoami`; only its digest is stored in source control.
-
-## Next stage
-
-Mutating actions remain disabled until delegated staff identity is added. When enabled, mutations must reuse the existing `ai-operations-gateway` lifecycle:
-
-`prepare -> preview -> explicit confirmation -> execute/cancel`
-
-No Telegram mutation should bypass that confirmation flow.
-
-
-## Webhook recovery
-
-If the hosted Edge Function secret cannot be updated through the connected tooling, webhook registration can be recovered with a one-time bootstrap secret whose plaintext is never committed. Only its SHA-256 digest is stored in source control. The runtime still accepts the normal `TELEGRAM_WEBHOOK_SECRET` environment secret when configured.
-
-
+Test private text, command and callback routing with the Telegram tests. Check that a manager, scoped coach, parent, accountant and receptionist each see only the allowed reports. Use isolated fixtures for saves, duplicate callbacks, cross-user drafts and session completion. Do not send real credentials or personal data in tests.
 ## Voice notes
 
 Authorized managers can send Telegram voice notes instead of typing supported administrative questions. The webhook uses Telegram `getFile`, downloads the voice note server-side, and transcribes it with OpenAI speech-to-text before passing the transcript through the same read-only intent routing used for text messages.
 
-Required server secret: `OPENAI_API_KEY`. Never expose this key to the browser, Telegram messages, source control, or logs. Voice files are processed in memory and are not persisted by this function. Telegram bot downloads are limited to 20 MB.
+Voice transcription requires the server secret `OPENAI_API_KEY`. Never expose this key to the browser, Telegram messages, source control, or logs. Voice files are processed in memory and are not persisted by this function. Telegram bot downloads are limited to 20 MB.
