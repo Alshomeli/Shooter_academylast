@@ -49,6 +49,8 @@ Apply the matching database migrations before the handler. Deploy only `telegram
 Test private text, command and callback routing with the Telegram tests. Check that a manager, scoped coach, parent, accountant and receptionist each see only the allowed reports. Use isolated fixtures for saves, duplicate callbacks, cross-user drafts and session completion. Do not send real credentials or personal data in tests.
 ## Voice notes
 
-Authorized managers can send Telegram voice notes instead of typing supported administrative questions. The webhook uses Telegram `getFile`, downloads the voice note server-side, and transcribes it with OpenAI speech-to-text before passing the transcript through the same read-only intent routing used for text messages.
+The Telegram bot uses Gemini for all AI operations. Configure GEMINI_API_KEY as a server secret. Only linked managers in private chats can use voice. Send /agent to start a session. Use /text or /voice for the output mode, and /forget to clear the session.
 
-Voice transcription requires the server secret `OPENAI_API_KEY`. Never expose this key to the browser, Telegram messages, source control, or logs. Voice files are processed in memory and are not persisted by this function. Telegram bot downloads are limited to 20 MB.
+Voice notes and audio files up to 8 MiB are processed in memory. Both /listen and /retryvoice retry the manager’s own recording through Gemini. The bot validates identity before downloading a file. Read-only local reports remain available without a model.
+
+The bot sends the complete answer to Gemini speech, converts PCM to MP3 locally, and leaves the text available if speech fails. The dispatch-authenticated voice_health action reports model metadata access, not end-to-end audio generation. Do not put keys, transcripts or provider response bodies in logs.

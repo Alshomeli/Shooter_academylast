@@ -32,12 +32,12 @@ const reports=read('supabase/functions/telegram-reply/reports.ts');
 const source='const {clean,shift,reportRequest,detailedReport,splitMessages}=(()=>{\n'+reports.replace(/^export /gm,'')+'\nreturn {clean,shift,reportRequest,detailedReport,splitMessages}})();\n'+src.replace(/^import .*;\n/gm,'');
 let transcript='كيف حال الفريق؟',provider='ok',countCalls=0;
 let handler,reply,spoken,voices=0,context,fail=false;
-const deno={env:{get:k=>k.includes('GEMINI')?undefined:'stub'},serve:f=>handler=f};
+const deno={env:{get:k=>k.endsWith('_MODEL')?undefined:'stub'},serve:f=>handler=f};
 async function mock(url,args){
  if(url.includes('/getFile?'))return Response.json({ok:true,result:{file_path:'test.oga'}});
  if(url.includes('/file/bot'))return new Response('sample');
- if(url.includes('/audio/transcriptions'))return Response.json({text:transcript});
- if(url.endsWith('/sendVoice')){voices++;return Response.json({ok:true})}
+
+ if(url.endsWith('/sendVoice')){assert.equal(args.body.get('voice').type,'audio/mpeg');voices++;return Response.json({ok:true})}
  const b=JSON.parse(args.body);
  if(url.endsWith('/telegram_identity'))return Response.json([{role:'manager',user_id:actor}]);
  if(url.endsWith('/munqidh_player_counts_v1')){
@@ -45,16 +45,26 @@ async function mock(url,args){
   return Response.json((await db.query('select public.munqidh_player_counts_v1($1,$2) z',[b.p_chat,b.p_actor])).rows[0].z);
  }
  if(url.endsWith('/munqidh_v1'))return Response.json(await rpc(b));
- if(url.endsWith('/responses')){
-  context=JSON.parse(b.input);
-  if(provider==='fail')return new Response('{}',{status:503});
-  return Response.json({status:'completed',output:[{content:[{type:'output_text',text:provider==='clarify'?'هل تريد تفاصيل إضافية؟':'الجواب الكامل بنفس الكلمات.'}]}]});
+ if(url.endsWith('/interactions')){
+  spoken=b.input[0].content[0].text;
+  assert.equal(b.store,false);
+  if(fail)return new Response('',{status:403});
+  return Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'audio',data:'AAAAAA=='}]}]});
  }
- if(url.endsWith('/audio/speech')){spoken=b.input;return fail?new Response('',{status:503}):new Response('sound',{headers:{'content-type':'audio/mpeg'}})}
+ if(url.includes('generativelanguage.googleapis.com')){
+  const part=b.contents[0].parts[0];
+  if(!part.inline_data){
+   context=JSON.parse(part.text);
+   if(provider==='fail')return new Response('{}',{status:503});
+  }
+  const text=part.inline_data?transcript:provider==='clarify'?'هل تريد تفاصيل إضافية؟':'الجواب الكامل بنفس الكلمات.';
+  return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text}]}}]});
+ }
  if(url.endsWith('/sendMessage')){reply=b.text;return Response.json({ok:true})}
  throw Error('Unexpected request');
 }
-Function('Deno','fetch',stripTypeScriptTypes(source))(deno,mock);
+class TestEncoder { encodeBuffer(){return new Uint8Array([1,2])} flush(){return new Uint8Array()} }
+Function('Deno','fetch','Mp3Encoder',stripTypeScriptTypes(source))(deno,mock,TestEncoder);
 async function run(id,text){
  const message={chat:{type:'private',id:1},from:{id:1},message_id:id,...(text?{text}:{voice:{file_id:'v'}})};
  const res=await handler(new Request('https://test',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'stub'},body:JSON.stringify({message})}));
