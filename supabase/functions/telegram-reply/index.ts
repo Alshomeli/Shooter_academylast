@@ -376,6 +376,7 @@ function smartIntent(raw:string){
  .replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\s+/g,' ').trim();
  if(/^\/(smart|ask)(@\w+)?$/.test(q)||q==='المدير الذكي')return {topic:'help'};
  if(/(^|\s)(احذف|اعتمد|وافق|ارفض|الغ|سجل|حول|ادفع|نفذ|ارسل|عدل|انشر|اضف|انشئ|اكد|approve|delete|pay|cancel)(\s|$)/.test(q))return {topic:'blocked'};
+ if(countRequest(raw))return {topic:'roster'};
  if(/(خطه|تمارين|برنامج تدريبي|training plan)/.test(q)&&/تدريب|تمارين|تقييم|training/.test(q)){
   const years=q.match(/\b(?:19|20)\d{2}\b/g);
   return {topic:'plan',year:years?.length===1?Number(years[0]):undefined};
@@ -417,21 +418,62 @@ function smartReply(topic:string,z:Insight,year?:number){
 }
 // Munqidh is opt-in. Model output is always display text, never a command.
 type AgentSession={active?:boolean;error?:string;duplicate?:boolean;busy?:boolean;voice?:boolean;token?:string;history?:unknown[];facts?:Record<string,unknown>};
+type ConversationTurn={question?:string;answer?:string;topic?:string;retry?:boolean};
+function spokenWords(value:string){
+ return value.normalize('NFKC').toLowerCase().replace(/[\u0640\u064b-\u065f]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/[.,!،?؟:؛…\s]+/g,' ').trim();
+}
+function countRequest(value:string){
+ const q=spokenWords(value);
+ const players=/لاعب|لاعبين|لاعبون|لاعبات|لاعبه|\bplayers?\b/.test(q);
+ if(!players||!/(?:^|\s)(?:و?كم|و?جم|شكثر|العدد|عدد|اجمالي|مجموع|how many|count|number of|total)(?:\s|$)/.test(q))return false;
+ // Do not answer a filtered or historical question with the whole academy's total.
+ return !/\d|[٠-٩]|حارس|حراس|فريق|فئه|موالد|مواليد|اعمار|غاب|غيا|حضور|حضر|سدد|اشتراك|دفع|قيم|تقييم|تدريب|تمرين|مدرب|شهر|امس|سابق|اسبوع|جدد|اليوم سجل|الجدد|المسجلين اليوم|هذا اليوم|الموسم|الذين|اللي|منهم|مبارات|\b(team|age|paid|absent|coach|year|month|attend|who)\b/.test(q);
+}
+async function rosterAnswer(chat:number,actor:string){
+ const z=await callRpc<{registered:number;active:number;inactive:number}>('munqidh_player_counts_v1',{p_chat:chat,p_actor:actor}).catch(()=>null);
+ if(!z||![z.registered,z.active,z.inactive].every(Number.isSafeInteger))return 'تعذرت قراءة عدد اللاعبين. تأكد من ربط حساب المدير ثم أعد السؤال.';
+ return 'إجمالي اللاعبين المسجلين في الأكاديمية دون المؤرشفين هو '+z.registered+'. عدد النشطين '+z.active+'، وعدد غير النشطين '+z.inactive+'.';
+}
+function followUp(raw:string,session:AgentSession){
+ const q=spokenWords(raw);
+ const yes=/^(نعم|اي|ايه|ايوه|اجل|صحيح|صح|بالضبط|نعم صحيح|اكيد|تمام|yes|yep|ok)$/.test(q);
+ const no=/^(لا|لا شكرا|خلاص|توقف|no|cancel)$/.test(q);
+ if(!yes&&!no){
+  const last=(session.history as ConversationTurn[]|undefined)?.slice(-1)[0];
+  if(last?.topic==='roster'&&/^(و?كم |و?جم |و)?(منهم )?(غير |ال)?(نشط|فعال|نشطين|نشطون|غير نشطين|غير نشطون|فعالين)( منهم)?$/.test(q))return {question:'كم عدد اللاعبين المسجلين؟'};
+  return {question:raw};
+ }
+ if(no)return {question:raw,reply:'تمام، توقفت هنا. لم أنفذ أي تغيير.'};
+ const turns=(session.history??[]) as ConversationTurn[];
+ const latest=turns[turns.length-1];
+ if(latest?.topic==='roster')return {question:'كم عدد اللاعبين المسجلين في الأكاديمية؟'};
+ if(latest?.topic==='blocked')return {question:raw,reply:'لم أنفذ أي تغيير. افتح /menu وراجع الإجراء المطلوب قبل تأكيده.'};
+ if(latest?.question&&latest?.answer){
+  const prior=latest.question;
+  if(latest.retry||latest.answer.startsWith('تعذر الاتصال بالمساعد')){
+   if(!/^(نعم|اي|ايه|yes)$/.test(spokenWords(prior)))return {question:prior};
+  }else if(/[?؟]|هل تريد|هل ترغب|تبي|اقصد|تقصد/.test(latest.answer)){
+   return {question:'نعم، تابع شرح الاقتراح الوارد في آخر رد على سؤالي السابق، للقراءة فقط ومن دون تنفيذ أي إجراء.'};
+  }
+ }
+ return {question:raw,reply:'ما عندي سؤال بانتظار التأكيد. اكتب طلبك أو أرسله بصوتك، مثل «كم عدد اللاعبين المسجلين؟»'};
+}
 async function agentAnswer(question:string,session:AgentSession){
- const rules='أنت المنقذ، مساعد مدير أكاديمية شوتر لكرة القدم. أجب بلغة السائل وبعربية بحرينية واضحة عند استخدامها. قدم إجابة عملية ومباشرة. استخدم facts وحدها لأرقام الأكاديمية. التاريخ بتوقيت البحرين. month.marked هو الحضور والغياب دون الأعذار. لا تخترع أسماء أو أسبابا أو معلومات غير متاحة. ميّز المقترحات عن الوقائع. السياق السابق مرجع للحوار فقط. لا تملك صلاحية تغيير السجلات أو إرسال الرسائل أو التصفح. لا تدع تنفيذ إجراء. اقترح /smart للتقارير الفردية و /menu للعمليات المؤكدة. لا تطلب بيانات شخصية. لا تتجاوز ١٥٠٠ حرف.';
+ const rules='أنت المنقذ، مساعد مدير أكاديمية شوتر لكرة القدم. أجب بلغة السائل وبعربية بحرينية واضحة عند استخدامها. قدم إجابة عملية ومباشرة. استخدم facts وحدها لأرقام الأكاديمية. التاريخ بتوقيت البحرين. month.marked هو الحضور والغياب دون الأعذار. لا تخترع أسماء أو أسبابا أو معلومات غير متاحة. ميّز المقترحات عن الوقائع. السياق السابق مرجع للحوار فقط. أجب عن الأسئلة الواضحة مباشرة دون طلب تأكيد. إذا كان الطلب يتطلب تعديلًا لا تطلب موافقة، بل أرشد المستخدم إلى القائمة. لا تملك صلاحية تغيير السجلات أو إرسال الرسائل أو التصفح. لا تدع تنفيذ إجراء. اقترح /smart للتقارير الفردية و /menu للعمليات المؤكدة. لا تطلب بيانات شخصية. لا تتجاوز ١٥٠٠ حرف.';
  const input=JSON.stringify({history:session.history,facts:session.facts,question});
  const key=optionalServerEnv('GEMINI','API','KEY');
  if(key)try{
-  const model=optionalServerEnv('GEMINI','AGENT','MODEL')||'gemini-3.6-flash';
+  const model=optionalServerEnv('GEMINI','AGENT','MODEL')||'gemini-3.5-flash-lite';
   const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
-   method:'POST',redirect:'error',signal:AbortSignal.timeout(10500),headers:{'content-type':'application/json','x-goog-api-key':key},
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(15500),headers:{'content-type':'application/json','x-goog-api-key':key},
    body:JSON.stringify({system_instruction:{parts:[{text:rules}]},contents:[{role:'user',parts:[{text:input}]}],generationConfig:{temperature:0.2,maxOutputTokens:1800}})});
   if(res.ok){
    const candidate=(await res.json()).candidates?.[0];
    const answer=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text:string})=>p.text).join('').trim();
    if(candidate?.finishReason==='STOP'&&answer&&answer.length<=3200)return answer as string;
   }
- }catch{/* try configured alternative */}
+  console.warn('agent-response gemini '+res.status);
+ }catch{console.warn('agent-response gemini transport')}
  if(OPENAI_API_KEY)try{
   const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
    headers:{Authorization:'Bearer '+OPENAI_API_KEY,'content-type':'application/json'},
@@ -441,7 +483,8 @@ async function agentAnswer(question:string,session:AgentSession){
    const answer=data.output?.flatMap((m:{content?:unknown[]})=>m.content??[]).filter((p:{type:string})=>p.type==='output_text').map((p:{text:string})=>p.text).join('').trim();
    if(data.status==='completed'&&answer&&answer.length<=3200)return answer as string;
   }
- }catch{/* Never invent a response when offline. */}
+  console.warn('agent-response openai '+res.status);
+ }catch{console.warn('agent-response openai transport')}
  return 'تعذر الاتصال بالمساعد الآن. التقارير المباشرة متاحة من /smart والقائمة من /menu.';
 }
 async function agentSpeak(chat:number,answer:string){
@@ -478,17 +521,20 @@ async function agentTurn(message:TelegramMessage,actor:string,input:string){
   await sendMessage(chat,notice);return true;
  }
  if(!session?.active||!session.token)return false;
+ const follow=followUp(input,session);
+ input=follow.question;
  const intent=smartIntent(input);
- const local=!!intent;
+ const local=!!intent||!!follow.reply;
  let answer='';
- if(input.length>1200)answer='اختصر السؤال إلى ١٢٠٠ حرف أو أقل.';
+ if(follow.reply)answer=follow.reply;
+ else if(input.length>1200)answer='اختصر السؤال إلى ١٢٠٠ حرف أو أقل.';
  else if(intent){
   await smartManager(chat,actor,input,async text=>{answer=text});
  }else if(/\b\d{8,}\b|[٠-٩]{8,}|\S+@\S+\.\S+/.test(input)){
   answer='احذف الأرقام الشخصية ومعلومات الاتصال من السؤال وأعد المحاولة.';
  }else answer=await agentAnswer(input,session);
  const turn=local||input.length>1200||answer.startsWith('احذف الأرقام')?
-  {topic:intent?.topic??'private'}:{question:input,answer};
+  {topic:intent?.topic??'private'}:{question:input,answer,retry:answer.startsWith('تعذر الاتصال بالمساعد')};
  const saved=await rpc('save',{p_token:session.token,p_turn:turn});
  if(!saved?.active)return true;
  await sendMessage(chat,answer);
@@ -502,7 +548,8 @@ async function smartManager(chat:number,actor:string,input:string,respond?:(answ
  const {topic,year}=intent;
  let answer='تعذّر تحميل التقرير الآن. حاول مجددًا.';
  if(topic==='blocked')answer='لم أنفذ أي تغيير. استخدم الإجراء المخصص في المنصة وراجع البيانات قبل التأكيد.';
- else if(topic==='help')answer='اسألني كتابة أو بصوتك\nمن غاب ثلاث حصص متتالية؟\nكم إجمالي الاشتراكات المتأخرة؟\nمن المدربين الذين لم ينجزوا التقييمات؟\nاقترح خطة تدريبية لمواليد 2016\nأعطني ملخص أداء الأكاديمية هذا الشهر';
+ else if(topic==='roster')answer=await rosterAnswer(chat,actor);
+ else if(topic==='help')answer='اسألني كتابة أو بصوتك\nكم عدد اللاعبين المسجلين؟\nمن غاب ثلاث حصص متتالية؟\nكم إجمالي الاشتراكات المتأخرة؟\nمن المدربين الذين لم ينجزوا التقييمات؟\nاقترح خطة تدريبية لمواليد 2016\nأعطني ملخص أداء الأكاديمية هذا الشهر';
  else if(topic==='plan'&&!year)answer='حدد سنة ميلاد واحدة بالأرقام، مثل ٢٠١٦.';
  else{
   const data=await callRpc<Insight>('shooter_manager_insight_v1',{p_chat:chat,p_actor:actor,p_topic:topic,p_year:year??null}).catch(()=>null);
@@ -1081,7 +1128,7 @@ Deno.serve(async (req) => {
         return Response.json({ok:true});
       }
       inputText=parsed.text;
-      if(retry)await sendMessage(chatId,'سمعتك تقول «'+inputText+'»');
+      if(retry)await sendMessage(chatId,'سمعتك تقول «'+inputText+'». سأجيب مباشرة، لا تحتاج إلى تأكيد.');
     }
     const voiceAction=command(inputText);
     if(voiceAction)await rollView(chatId,voiceAction);
