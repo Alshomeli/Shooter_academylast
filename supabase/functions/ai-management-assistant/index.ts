@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isSafePublicResearchQuestion, researchTraining } from "./research.ts";
+import { resolveCoreTool } from "./core-policy.ts";
 type Persona="financial"|"operations"|"documents"|"communication"|"players"|"training"|"matches"|"scout"; type Lang="ar"|"en";
 const ALLOWED=new Set<Persona>(["financial","operations","documents","communication","players","training","matches","scout"]);
 const roles:Record<Persona,string[]>={financial:["manager","accountant"],operations:["manager","receptionist"],documents:["manager","receptionist"],communication:["manager","receptionist"],players:["manager","coach"],scout:["manager","coach"],training:["manager","coach"],matches:["manager","coach"]};
@@ -11,8 +12,10 @@ function key(){const raw=Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");if(raw){try{c
 function text(p:any){const x=p?.candidates?.[0]?.content?.parts;return Array.isArray(x)?x.map((v:any)=>typeof v?.text==="string"?v.text:"").join("").trim():""}
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 Deno.serve(async(req)=>{const o=req.headers.get("origin");if(req.method==="OPTIONS")return new Response("ok",{headers:cors(o)});if(req.method!=="POST")return json({error:"method_not_allowed"},405,o);const ah=req.headers.get("authorization");if(!ah?.startsWith("Bearer "))return json({error:"authentication_required"},401,o);const url=Deno.env.get("SUPABASE_URL");if(!url)return json({error:"server_configuration_error"},500,o);
-let b:{persona?:string;question?:string;lang?:string;mode?:string};try{b=await req.json()}catch{return json({error:"invalid_json"},400,o)}const persona=b.persona as Persona,q=String(b.question||"").trim(),lang:Lang=b.lang==="en"?"en":"ar";if(!ALLOWED.has(persona))return json({error:"persona_not_supported"},400,o);if(!q||q.length>1200)return json({error:"invalid_question"},400,o);
+let b:{persona?:string;question?:string;lang?:string;mode?:string;tool?:unknown};try{b=await req.json()}catch{return json({error:"invalid_json"},400,o)}const persona=b.persona as Persona,q=String(b.question||"").trim(),lang:Lang=b.lang==="en"?"en":"ar";if(!ALLOWED.has(persona))return json({error:"persona_not_supported"},400,o);if(!q||q.length>1200)return json({error:"invalid_question"},400,o);
 const sb=createClient(url,key(),{global:{headers:{Authorization:ah}},auth:{persistSession:false,autoRefreshToken:false}});const {data:u,error:ue}=await sb.auth.getUser();if(ue||!u.user)return json({error:"invalid_session"},401,o);const {data:m,error:me}=await sb.from("staff").select("id,role,status").eq("user_id",u.user.id).maybeSingle();if(me||!m||m.status!=="active")return json({error:"staff_access_required"},403,o);if(!roles[persona].includes(m.role))return json({error:"insufficient_role"},403,o);
+// Optional central-tool requests must agree with the authenticated persona and role.
+if(b.tool!==undefined && resolveCoreTool(m.role,b.tool)!==persona)return json({error:"tool_access_denied"},403,o);
 if(b.mode==="research"){
   // Deliberately do not query players, subscriptions, evaluations or send internal snapshots.
   // This path sees only authenticated staff role + an explicitly public research question.
