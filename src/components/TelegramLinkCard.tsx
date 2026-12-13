@@ -48,7 +48,7 @@ export function TelegramLinkCard({ lang }: { lang: Lang }) {
               <div className="mt-2 flex flex-wrap gap-2 text-xs">
                 <span className="rounded-full bg-brand-100 text-brand-800 px-2.5 py-1 font-bold">{isAr ? '● متصل' : '● Connected'}</span>
                 <code className="rounded-full bg-white dark:bg-slate-900 border px-2.5 py-1">{connection.telegram_user_code}</code>
-                <span className="text-slate-500 px-1 py-1">{isAr ? (connection.role === 'manager' ? 'مدير' : connection.role === 'parent' ? 'ولي أمر' : 'مدرب') : connection.role}</span>
+                <span className="text-slate-500 px-1 py-1">{isAr ? (connection.role === 'manager' ? 'مدير' : connection.role === 'parent' ? 'ولي أمر' : connection.role === 'receptionist' ? 'موظف استقبال' : connection.role === 'accountant' ? 'محاسب' : connection.role === 'coach' ? 'مدرب' : 'غير معروف') : connection.role}</span>
               </div>
               <p className="text-xs text-slate-500 mt-2">{isAr ? 'آخر استخدام:' : 'Last used:'} {new Date(connection.last_seen_at).toLocaleString(isAr ? 'ar-BH' : 'en-BH')}</p>
               <button disabled={busy} onClick={disconnect} className="mt-3 rounded-xl border border-red-200 text-red-700 px-3 py-2 text-xs font-bold flex items-center gap-1">
@@ -57,14 +57,14 @@ export function TelegramLinkCard({ lang }: { lang: Lang }) {
             </>
           ) : (
             <>
-              <p className="text-xs text-slate-500 mt-1">{isAr ? 'اربط حسابك بالبوت لاستقبال الإشعارات الخاصة بك. الرمز صالح 10 دقائق ولمرة واحدة.' : 'Connect your account to receive your notifications. The code is valid for 10 minutes and one use.'}</p>
+              <p className="text-xs text-slate-500 mt-1">{isAr ? 'أنشئ رمزًا وانسخ الأمر إلى محادثتك الخاصة مع بوت شوتر. الرمز صالح لعشر دقائق ولمرة واحدة.' : 'Copy the command into your private chat with Shooter. The code expires in 10 minutes and works once.'}</p>
               {!code ? (
                 <button disabled={busy} onClick={generate} className="mt-3 rounded-xl bg-sky-600 text-white px-4 py-2 text-xs font-bold disabled:opacity-50">
                   {busy ? (isAr ? 'جارٍ الإنشاء...' : 'Generating...') : (isAr ? 'إنشاء رمز الربط' : 'Generate link code')}
                 </button>
               ) : (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <code className="rounded-xl bg-white dark:bg-slate-900 border px-3 py-2 font-black tracking-widest">/link {code}</code>
+                  <code dir="ltr" className="rounded-xl bg-white dark:bg-slate-900 border px-3 py-2 font-black tracking-widest">/link {code}</code>
                   <button onClick={copy} className="rounded-xl border px-3 py-2 text-xs font-bold flex items-center gap-1">
                     {copied ? <CheckCircle2 className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                     {copied ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ' : 'Copy')}
@@ -74,6 +74,12 @@ export function TelegramLinkCard({ lang }: { lang: Lang }) {
               )}
             </>
           )}
+          <a href="https://t.me/Shooteracademy_bot" target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-sky-700 px-4 text-xs font-bold text-white hover:bg-sky-800">
+            {isAr ? 'فتح بوت شوتر' : 'Open Shooter bot'}
+          </a>
+          {connection?.is_active && <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+            {isAr ? 'اكتب «مساعدة» في المحادثة لعرض الأوامر المتاحة حسب صلاحياتك.' : 'Send /help in the chat to see the commands available for your role.'}
+          </p>}
           {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
         </div>
       </div>
