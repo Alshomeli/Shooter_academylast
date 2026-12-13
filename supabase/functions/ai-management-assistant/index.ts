@@ -118,6 +118,20 @@ const playerTeams=new Map(players.map((p:any)=>[p.id,p.team_id]));
 const teamLabels=new Map(teams.map((t:any)=>[t.id,t.age_group]));
 const unpaidByTeam=new Map<string,{count:number;amount:number}>();
 for(const sub of unpaid){const label=String(teamLabels.get(playerTeams.get(sub.player_id))||"unknown");const group=unpaidByTeam.get(label)||{count:0,amount:0};group.count++;group.amount+=Number(sub.amount)||0;unpaidByTeam.set(label,group)}
+// Named financial records are rendered locally, never included in the Gemini payload.
+if(persona==="financial" && /(?:غير\s+مدفوع|لم\s+يدفع|ما\s+دفع|unpaid)/i.test(q) && /(?:أسماء|اسماء|اسم|قائمة|names?|list)/i.test(q)){
+  const visibleIds=Array.from(new Set(unpaid.map((s:any)=>s.player_id).filter(Boolean)));
+  const {data:namedPlayers,error:namesError}=visibleIds.length?await sb.from("players").select("id,name").in("id",visibleIds):{data:[],error:null};
+  if(namesError)return json({error:"data_source_unavailable",sources:["players"]},503,o);
+  const names=new Map((namedPlayers||[]).map((p:any)=>[p.id,p.name]));
+  const limitMatch=q.match(/(?:^|\s)([1-9]|[12][0-9]|[١-٩])(?:\s|$)/);
+  const requested=limitMatch?Number(limitMatch[1].replace(/[١-٩]/g,d=>String("١٢٣٤٥٦٧٨٩".indexOf(d)+1))):/خمسة|five/i.test(q)?5:20;
+  const max=Math.min(requested,20);
+  const displayed=unpaid.filter((s:any)=>names.has(s.player_id)).slice(0,max);
+  const lines=displayed.map((s:any,i:number)=>{const team=String(teamLabels.get(playerTeams.get(s.player_id))||(lang==="ar"?"غير محددة":"Unassigned"));return `${i+1}. ${String(names.get(s.player_id))} | ${team} | ${Number(s.amount).toFixed(3)} BHD`});
+  const reply=lang==="ar"?[`الاشتراكات غير المدفوعة الظاهرة ضمن صلاحياتك: ${unpaid.length}، بإجمالي ${sum(unpaid,"amount").toFixed(3)} د.ب.`,...lines,`تم عرض ${displayed.length} من الاشتراكات التي أمكن ربطها بلاعب مصرح لك برؤيته. البيانات من النظام مباشرة.`].join("\n"):[`Visible unpaid subscriptions: ${unpaid.length}, total BHD ${sum(unpaid,"amount").toFixed(3)}.`,...lines,`Displayed ${displayed.length} subscriptions linked to authorized players. Data retrieved directly from the system.`].join("\n");
+  return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const scopedSnapshots={
  financial:{finance:{...snapshot.finance,unpaidByTeam:Array.from(unpaidByTeam,([ageGroup,v])=>({ageGroup,count:v.count,amount:Math.round(v.amount*1000)/1000}))}},
  operations:{players:{total:snapshot.players.total,active:snapshot.players.active,inactive:snapshot.players.inactive,byPosition:snapshot.players.byPosition,byTeam:snapshot.players.byTeam},organization:snapshot.organization,attendance:snapshot.attendance,registrations:snapshot.registrations},
