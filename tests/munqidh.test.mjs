@@ -30,19 +30,25 @@ assert.equal((await rpc({p_chat:2,p_actor:actor,p_op:'start',p_message:1})).erro
 const src=read('supabase/functions/telegram-reply/index.ts');
 const reports=read('supabase/functions/telegram-reply/reports.ts');
 const source='const {clean,shift,reportRequest,detailedReport,splitMessages}=(()=>{\n'+reports.replace(/^export /gm,'')+'\nreturn {clean,shift,reportRequest,detailedReport,splitMessages}})();\n'+src.replace(/^import .*;\n/gm,'');
+let transcript='كيف حال الفريق؟',provider='ok',countCalls=0;
 let handler,reply,spoken,voices=0,context,fail=false;
 const deno={env:{get:k=>k.includes('GEMINI')?undefined:'stub'},serve:f=>handler=f};
 async function mock(url,args){
  if(url.includes('/getFile?'))return Response.json({ok:true,result:{file_path:'test.oga'}});
  if(url.includes('/file/bot'))return new Response('sample');
- if(url.includes('/audio/transcriptions'))return Response.json({text:'كيف حال الفريق؟'});
+ if(url.includes('/audio/transcriptions'))return Response.json({text:transcript});
  if(url.endsWith('/sendVoice')){voices++;return Response.json({ok:true})}
  const b=JSON.parse(args.body);
  if(url.endsWith('/telegram_identity'))return Response.json([{role:'manager',user_id:actor}]);
+ if(url.endsWith('/munqidh_player_counts_v1')){
+  countCalls++;
+  return Response.json((await db.query('select public.munqidh_player_counts_v1($1,$2) z',[b.p_chat,b.p_actor])).rows[0].z);
+ }
  if(url.endsWith('/munqidh_v1'))return Response.json(await rpc(b));
  if(url.endsWith('/responses')){
   context=JSON.parse(b.input);
-  return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'الجواب الكامل بنفس الكلمات.'}]}]});
+  if(provider==='fail')return new Response('{}',{status:503});
+  return Response.json({status:'completed',output:[{content:[{type:'output_text',text:provider==='clarify'?'هل تريد تفاصيل إضافية؟':'الجواب الكامل بنفس الكلمات.'}]}]});
  }
  if(url.endsWith('/audio/speech')){spoken=b.input;return fail?new Response('',{status:503}):new Response('sound',{headers:{'content-type':'audio/mpeg'}})}
  if(url.endsWith('/sendMessage')){reply=b.text;return Response.json({ok:true})}
@@ -61,4 +67,25 @@ await run(3,'وماذا بعد؟');assert.equal(context.history.length,1);
 await run(4,'/text');await run(5,'هل من اقتراح؟');assert.equal(voices,2);
 await run(6,'/voice');fail=true;await run(7,'ماذا بعد؟');assert.match(reply,/تعذّر تشغيل الصوت/);
 await run(8,'/forget');assert.equal((await db.query('select * from internal.munqidh_sessions')).rows.length,0);
+await db.exec(read('supabase/migrations/20261213183500_munqidh_player_counts_v1.sql'));
+await db.exec("insert into players values('2','X','t','inactive',null,null),('3','Y','t','active',now(),null)");
+const denied=await db.query('select public.munqidh_player_counts_v1(2,$1) z',[actor]);
+assert.equal(denied.rows[0].z.error,'denied');
+fail=false;provider='fail';
+await run(9,'/agent');
+transcript='كم عدد اللاعبين المسجلين في الأكاديمية؟';
+await run(10);assert.match(reply,/هو 2/);assert.equal(spoken,reply);
+await run(11,'نعم');assert.match(reply,/هو 2/);
+transcript='نعم.';
+await run(12);assert.equal(countCalls,3);
+await run(13,'كم عدد اللاعبين في فريق 2016؟');assert.equal(countCalls,3);
+assert.match(reply,/تعذر الاتصال/);
+provider='ok';await run(14,'نعم');assert.equal(context.question,'كم عدد اللاعبين في فريق 2016؟');
+provider='clarify';await run(15,'حدثني عن وضع الأداء');assert.match(reply,/تفاصيل/);
+provider='ok';await run(16,'نعم');assert.match(context.question,/آخر رد/);
+await run(17,'اعتمد تسجيل اللاعب');await run(18,'نعم');assert.match(reply,/لم أنفذ/);
+await run(19,'/agent');await run(20,'نعم');assert.match(reply,/ما عندي/);
+await run(21,'لا');assert.match(reply,/توقفت/);
+await run(22,'/forget');
+await run(23,'كم عدد اللاعبين المسجلين؟');assert.equal(countCalls,4);
 await db.close();
