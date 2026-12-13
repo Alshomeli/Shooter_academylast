@@ -23,9 +23,12 @@ async function mock(url,args){
  if(url.includes('generativelanguage.googleapis.com')){
   alternate++;
   if(simulated&&url.includes('gemini-3.5-flash-lite')){
+   if(simulated==='unclear'||simulated==='silence') return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'['+simulated+']'}]}}]});
    if(simulated==='timeout') throw new DOMException('timeout','TimeoutError');
    return new Response('',{status:Number(simulated)});
   }
+  assert.match(b.system_instruction.parts[0].text,/Bahraini and Gulf Arabic/);
+  assert.match(b.system_instruction.parts[0].text,/never insert them unless heard/);
   const input=b.contents[0].parts[0].inline_data;
   assert.equal(input.mime_type,'audio/ogg');assert.deepEqual(Buffer.from(input.data,'base64'),bytes);
   return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'كم إجمالي الاشتراكات المتأخرة؟'}]}}]});
@@ -51,7 +54,7 @@ simulated='';await run({text:'/retryvoice',reply_to_message:voice});assert.match
 await run({text:'/listen',reply_to_message:{...voice,from:{id:55}}});assert.equal(alternate,3);
 await run({text:'/listen',reply_to_message:voice});assert.equal(alternate,4);assert.match(messages.at(-1),/12\.345/);
 await run({voice:{file_size:20000000,file_id:'large'}});assert.equal(files,4);assert.match(messages[0],/٨/);
-for(const outcome of ['503','timeout','403']){
+for(const outcome of ['503','timeout','403','unclear','silence']){
  simulated=outcome;
  const start=alternate;
  await run({text:'/listen',reply_to_message:voice});
