@@ -6,25 +6,19 @@ const src=read('supabase/functions/telegram-reply/index.ts');
 const actor='11111111-1111-1111-1111-111111111111';
 const reports=read('supabase/functions/telegram-reply/reports.ts');
 const source='const {clean,shift,reportRequest,detailedReport,splitMessages}=(()=>{\n'+reports.replace(/^export /gm,'')+'\nreturn {clean,shift,reportRequest,detailedReport,splitMessages}})();\n'+src.replace(/^import .*;\n/gm,'');
-let handler,attempts=[],messages=[],status=400,alternate=0,files=0;
+let handler,messages=[],alternate=0,files=0;
 let simulated='',authorized=false,checks=0;
-const deno={env:{get:k=>k==='GEMINI_VOICE_MODEL'?undefined:k==='OPENAI_API_KEY'? ' OPENAI_API_KEY="Bearer stub" ':'stub'},serve:f=>handler=f};
+const deno={env:{get:k=>{assert.doesNotMatch(k,/openai/i);return k.endsWith('_MODEL')?undefined:'stub'}},serve:f=>handler=f};
 const bytes=process.env.TEST_OGG?readFileSync(process.env.TEST_OGG):Buffer.from('OggSfixture');
 async function mock(url,args){
  if(args?.method==='GET'&&url.includes('/models/')){
   checks++;
-  if(url.includes('api.openai.com'))assert.equal(args.headers.Authorization,'Bearer stub');
+  assert.match(url,/^https:\/\/generativelanguage\.googleapis\.com\//);
   return Response.json({id:'ignore private model metadata'});
  }
  if(url.endsWith('/shooter_alerts_v1'))return Response.json({ok:authorized});
  if(url.includes('/getFile?')){files++;return Response.json({ok:true,result:{file_path:'voice/file.oga'}})}
  if(url.includes('/file/bot'))return new Response(bytes,{headers:{'content-type':'application/octet-stream'}});
- if(url.endsWith('/audio/transcriptions')){
-  const file=args.body.get('file');
-  attempts.push([args.body.get('model'),file.name,file.type,Buffer.from(await file.arrayBuffer()).equals(bytes)]);
-  if(status&&args.body.get('model')!=='whisper-1')return new Response('{}',{status});
-  return Response.json({text:'كم إجمالي الاشتراكات المتأخرة؟'});
- }
  const b=JSON.parse(args.body);
  if(url.includes('generativelanguage.googleapis.com')){
   alternate++;
@@ -51,13 +45,12 @@ async function run(input){
  assert.equal(res.status,200);
 }
 await run(voice);assert.match(messages.at(-1),/12\.345/);
-assert.deepEqual(attempts,[['gpt-4o-mini-transcribe','voice.ogg','audio/ogg',true],['whisper-1','voice.ogg','audio/ogg',true]]);
-status=429;await run(voice);assert.match(messages[0],/حد الاستخدام/);assert.equal(alternate,0);
-status=0;await run({text:'/retryvoice',reply_to_message:voice});assert.match(messages[0],/سمعتك/);
-await run({text:'/listen',reply_to_message:{...voice,from:{id:55}}});assert.equal(alternate,0);
-await run({text:'/listen',reply_to_message:voice});assert.equal(alternate,1);assert.match(messages.at(-1),/12\.345/);
-await run({voice:{file_size:20000000,file_id:'large'}});assert.equal(files,4);assert.match(messages[0],/١٥/);
-
+assert.equal(alternate,1);
+simulated='429';await run(voice);assert.match(messages[0],/حد الاستخدام/);assert.equal(alternate,2);
+simulated='';await run({text:'/retryvoice',reply_to_message:voice});assert.match(messages[0],/سمعتك/);
+await run({text:'/listen',reply_to_message:{...voice,from:{id:55}}});assert.equal(alternate,3);
+await run({text:'/listen',reply_to_message:voice});assert.equal(alternate,4);assert.match(messages.at(-1),/12\.345/);
+await run({voice:{file_size:20000000,file_id:'large'}});assert.equal(files,4);assert.match(messages[0],/٨/);
 for(const outcome of ['503','timeout','403']){
  simulated=outcome;
  const start=alternate;
@@ -74,5 +67,5 @@ async function health(){
 assert.equal((await health()).status,403);
 assert.equal(checks,0);
 authorized=true;
-assert.deepEqual(await (await health()).json(),{primary:{status:200},alternate:{status:200},lite:{status:200}});
-assert.equal(checks,3);
+assert.deepEqual(await (await health()).json(),{provider:'gemini',voice:{status:200},conversation:{status:200},speech:{status:200},backupSpeech:{status:200}});
+assert.equal(checks,4);
