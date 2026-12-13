@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { stripTypeScriptTypes } from 'node:module';
 
 const source = await readFile(new URL('../supabase/functions/telegram-reply/index.ts', import.meta.url), 'utf8');
 const config = await readFile(new URL('../supabase/config.toml', import.meta.url), 'utf8');
@@ -69,7 +70,8 @@ test('Telegram understands common Arabic phrasing beyond exact slash commands', 
 
 
 test('Telegram manager accepts private voice notes and transcribes them server-side', () => {
-  assert.match(source, /message\?\.voice/);
+  assert.match(source, /original\s*=\s*retry\s*\?\s*message\.reply_to_message\s*:\s*message/);
+  assert.match(source, /original\?\.voice\s*\?\?\s*original\?\.audio/);
   assert.match(source, /getFile\?file_id=/);
   assert.match(source, /api\.telegram\.org\/file\/bot/);
   assert.match(source, /OPENAI_API_KEY/);
@@ -78,13 +80,57 @@ test('Telegram manager accepts private voice notes and transcribes them server-s
   assert.match(source, /MAX_VOICE_BYTES/);
 });
 
-test('Voice transcription happens only after manager authorization', () => {
-  const authIndex = source.indexOf("telegramIdentity?.role==='manager' && telegramIdentity.user_id");
-  const transcribeCallIndex = source.lastIndexOf('telegramVoiceToText(voiceMessage)');
-  assert.ok(authIndex >= 0);
-  assert.ok(transcribeCallIndex > authIndex);
+test('Voice transcription happens only after manager authorization', async () => {
+  const reports = await readFile(new URL('../supabase/functions/telegram-reply/reports.ts', import.meta.url), 'utf8');
+  const bundle = 'const {clean,shift,reportRequest,detailedReport,splitMessages}=(()=>{\n' +
+    reports.replace(/^export /gm, '') + '\nreturn {clean,shift,reportRequest,detailedReport,splitMessages}})();\n' +
+    source.replace(/^import .*;\n/gm, '');
+  let handler;
+  let role = 'coach';
+  const calls = [];
+  const deno = { env: { get: () => 'fixture' }, serve: fn => { handler = fn; } };
+  async function mock(url) {
+    if (url.endsWith('/telegram_identity')) {
+      calls.push('identity');
+      return Response.json([{ role, user_id: 'fixture' }]);
+    }
+    if (url.includes('/getFile?')) {
+      calls.push('getFile');
+      return Response.json({ ok: true, result: { file_path: 'voice/test.oga' } });
+    }
+    if (url.includes('/file/bot')) {
+      calls.push('download');
+      return new Response('OggSfixture');
+    }
+    if (url.endsWith('/audio/transcriptions') || url.includes('generativelanguage.googleapis.com')) {
+      calls.push('transcribe');
+      return new Response('', { status: 429 });
+    }
+    if (url.endsWith('/sendMessage')) return Response.json({ ok: true });
+    throw Error('Unexpected request');
+  }
+  Function('Deno', 'fetch', stripTypeScriptTypes(bundle))(deno, mock);
+  const base = { chat: { type: 'private', id: 22 }, from: { id: 22 }, message_id: 2 };
+  const original = { ...base, message_id: 1, voice: { file_id: 'fixture' } };
+  async function send(message) {
+    calls.length = 0;
+    const result = await handler(new Request('https://test', {
+      method: 'POST', headers: { 'X-Telegram-Bot-Api-Secret-Token': 'fixture' },
+      body: JSON.stringify({ message }),
+    }));
+    assert.equal(result.status, 200);
+    return calls.slice();
+  }
+  for (const message of [original, ...['/retryvoice', '/listen'].map(text =>
+    ({ ...base, text, reply_to_message: original }))]) {
+    for (role of ['coach', 'parent', 'receptionist', 'accountant']) {
+      assert.deepEqual(await send(message), ['identity']);
+    }
+    role = 'manager';
+    assert.deepEqual(await send(message), ['identity', 'getFile', 'download', 'transcribe']);
+    assert.deepEqual(await send({ ...message, chat: { type: 'group', id: 22 } }), []);
+  }
 });
-
 
 test('Telegram Smart Admin v2 supports safe natural-language read queries', () => {
   assert.match(source, /classifyAdminQuestion/);
