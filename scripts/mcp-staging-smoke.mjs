@@ -38,10 +38,10 @@ const anonymous=await fetch(base+"/mcp",{method:"POST",headers:{"Content-Type":"
 assert(anonymous.status===401,"unauthenticated request not rejected");
 console.log("PASS health and anonymous rejection");
 const expectedRoles={MANAGER:"manager",ACCOUNTANT:"accountant",COACH:"coach",COACH_B:"coach",GOALKEEPER:"coach",ASSISTANT:"coach",RECEPTIONIST:"receptionist"};
-const expectedSubjects={MANAGER:1,ACCOUNTANT:2,COACH:3,COACH_B:4,GOALKEEPER:5,ASSISTANT:6,RECEPTIONIST:7};
+const expectedSubjects={"MANAGER":"a724c0aa-a2ec-4b3f-91b9-509eb3252374","ACCOUNTANT":"ec52b3f0-3872-418b-bf23-76b24212e85d","COACH":"f51fd163-80b3-4eec-b06c-765413703c90","COACH_B":"20204f80-061a-4a87-942e-fb01b431bf6d","GOALKEEPER":"3ced5d54-9ba2-4fa2-a6c5-5cc9204c2fd0","ASSISTANT":"2866bed5-bb97-4466-b9bd-89826c6c17f2","RECEPTIONIST":"f27af6c4-6714-48e8-91d7-0b8d28f8cf65"};
 function testIdentity(token,role){
   const payload=JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString());
-  assert(payload.sub==="13900000-0000-4000-8000-00000000000"+expectedSubjects[role],role+" wrong fixture identity");
+  assert(payload.sub===expectedSubjects[role],role+" wrong fixture identity");
   assert(payload.iss==="https://isqsnmtfdsmokbzvktkc.supabase.co/auth/v1",role+" wrong test issuer");
   assert(payload.exp>Date.now()/1000,role+" expired test session");
 }
