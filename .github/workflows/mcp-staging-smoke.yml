@@ -10,7 +10,7 @@ permissions:
 jobs:
   public-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts
       - run: node --check scripts/mcp-staging-smoke.mjs
       - run: node scripts/mcp-staging-smoke.mjs --public-only
   staging:
@@ -33,13 +34,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --ignore-scripts
       - name: Run staging-only MCP integration
         env:
-          SHOOTER_TEST_MANAGER_TOKEN: ${{ secrets.SHOOTER_TEST_MANAGER_TOKEN }}
-          SHOOTER_TEST_ACCOUNTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ACCOUNTANT_TOKEN }}
-          SHOOTER_TEST_COACH_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_TOKEN }}
-          SHOOTER_TEST_COACH_B_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_B_TOKEN }}
-          SHOOTER_TEST_GOALKEEPER_TOKEN: ${{ secrets.SHOOTER_TEST_GOALKEEPER_TOKEN }}
-          SHOOTER_TEST_ASSISTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ASSISTANT_TOKEN }}
-          SHOOTER_TEST_RECEPTIONIST_TOKEN: ${{ secrets.SHOOTER_TEST_RECEPTIONIST_TOKEN }}
+          SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+          SHOOTER_TEST_ACCOUNTANT_PASSWORD: ${{ secrets.SHOOTER_TEST_ACCOUNTANT_PASSWORD }}
+          SHOOTER_TEST_COACH_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+          SHOOTER_TEST_COACH_B_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_B_PASSWORD }}
+          SHOOTER_TEST_GOALKEEPER_PASSWORD: ${{ secrets.SHOOTER_TEST_GOALKEEPER_PASSWORD }}
+          SHOOTER_TEST_ASSISTANT_PASSWORD: ${{ secrets.SHOOTER_TEST_ASSISTANT_PASSWORD }}
+          SHOOTER_TEST_RECEPTIONIST_PASSWORD: ${{ secrets.SHOOTER_TEST_RECEPTIONIST_PASSWORD }}
         run: node scripts/mcp-staging-smoke.mjs

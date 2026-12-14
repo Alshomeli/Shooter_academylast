@@ -1,4 +1,5 @@
-// Run with Node 22+ and valid short-lived Shooter test access tokens.
+// Run with Node 22+ and Shooter test-only credentials in environment secrets.
+import { createClient } from '@supabase/supabase-js';
 const base = "https://isqsnmtfdsmokbzvktkc.supabase.co/functions/v1/chatgpt-mcp";
 const tools = ["search_players","list_coaches","list_teams","list_unpaid_subscriptions","list_attendance","list_evaluations","list_registration_requests"];
 const roles = {
@@ -46,11 +47,26 @@ function testIdentity(token,role){
   assert(payload.exp>Date.now()/1000,role+" expired test session");
 }
 if(process.argv.includes("--public-only")) { console.log("PASS public-only checks; authenticated checks not run"); process.exit(0); }
+const project="https://isqsnmtfdsmokbzvktkc.supabase.co";
+const key=process.env.SHOOTER_TEST_PUBLISHABLE_KEY;
+assert(key?.startsWith("sb_publishable_"),"Missing test publishable key; privileged keys forbidden");
+const emails={MANAGER:"qa139-manager@example.invalid",ACCOUNTANT:"qa139-accountant@example.invalid",COACH:"qa139-coach-a@example.invalid",COACH_B:"qa139-coach-b@example.invalid",GOALKEEPER:"qa139-goalkeeper@example.inval",ASSISTANT:"qa139-assistant@example.invalid",RECEPTIONIST:"qa139-receptionist@example.invalid"};
+for(const role of Object.keys(roles)) assert(process.env["SHOOTER_TEST_"+role+"_PASSWORD"],"Missing test password: "+role);
 let tested=0;
 for(const [role,allowed] of Object.entries(roles)){
-  const token=process.env["SHOOTER_TEST_"+role+"_TOKEN"];
-  if(!token){console.log("SKIP "+role+" (no session)");continue;}
+  const client=createClient(project,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:(input,init)=>fetch(input,{...init,redirect:"error",signal:AbortSignal.timeout(20000)})}});
+  let signedIn=false;
+  try {
+  const {data,error}=await client.auth.signInWithPassword({email:emails[role],password:process.env["SHOOTER_TEST_"+role+"_PASSWORD"]});
+  assert(!error&&data.session,role+" official login failed");
+  signedIn=true;
+  const token=data.session.access_token;
+  if(process.env.GITHUB_ACTIONS==="true"){
+    console.log("::add-mask::"+token);
+    console.log("::add-mask::"+data.session.refresh_token);
+  }
   testIdentity(token,role);
+  assert(data.user.id===expectedSubjects[role],role+" unexpected user");
   const init=await rpc(token,"initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"shooter-test-smoke",version:"1.0.0"}});
   const version=init.protocolVersion;
   await rpc(token,"notifications/initialized",{},version,true);
@@ -115,6 +131,13 @@ for(const [role,allowed] of Object.entries(roles)){
   }
   console.log("PASS "+role+" exhaustive fixture scope");
   tested++;
+  } finally {
+    if(signedIn){
+      const {error}=await client.auth.signOut({scope:'local'});
+      assert(!error,role+' session cleanup failed');
+      console.log('PASS '+role+' local session sign-out');
+    }
+  }
 }
-assert(tested===Object.keys(roles).length,"incomplete role coverage; supply all seven test sessions");
+assert(tested===Object.keys(roles).length,"incomplete role coverage; all seven accounts required");
 console.log("PASS all role smoke checks");
