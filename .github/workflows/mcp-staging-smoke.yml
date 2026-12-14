@@ -1,10 +1,28 @@
 name: Shooter test MCP integration
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/mcp-staging-smoke.mjs'
+      - '.github/workflows/mcp-staging-smoke.yml'
 permissions:
   contents: read
 jobs:
+  public-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check scripts/mcp-staging-smoke.mjs
+      - run: node scripts/mcp-staging-smoke.mjs --public-only
   staging:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/Staging-shooter'
+    needs: public-check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: shooter-test
@@ -20,6 +38,7 @@ jobs:
           SHOOTER_TEST_MANAGER_TOKEN: ${{ secrets.SHOOTER_TEST_MANAGER_TOKEN }}
           SHOOTER_TEST_ACCOUNTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ACCOUNTANT_TOKEN }}
           SHOOTER_TEST_COACH_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_TOKEN }}
+          SHOOTER_TEST_COACH_B_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_B_TOKEN }}
           SHOOTER_TEST_GOALKEEPER_TOKEN: ${{ secrets.SHOOTER_TEST_GOALKEEPER_TOKEN }}
           SHOOTER_TEST_ASSISTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ASSISTANT_TOKEN }}
           SHOOTER_TEST_RECEPTIONIST_TOKEN: ${{ secrets.SHOOTER_TEST_RECEPTIONIST_TOKEN }}
