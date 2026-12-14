@@ -19,7 +19,7 @@ jobs:
           version: latest
 
       - name: Deploy Functions
-        run: supabase functions deploy
+        run: supabase functions deploy --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: jgvfruijtixguavspyer
