@@ -37,3 +37,31 @@ for (const follow of ['كمل','أكمل؟','تابع','عطني التفاصي�
       assert.deepEqual(route(role,follow,previous),{persona,prompt:follow});
   });
 }
+
+for (const [question,persona] of [
+  ['كم إجمالي اللاعبين؟','players'],
+  ['كم اجمالي عدد اللاعبين؟','players'],
+  ['منو ما سدد؟','financial'],
+  ['من ما سدّد؟','financial'],
+  ['شنو تدريبات الفريق؟','training'],
+  ['متى حصة فريق الناشئين؟','training'],
+  ['كم رسوم تدريب الفريق؟','financial'],
+  ['كم سجل حضور تدريب الفريق؟','operations'],
+  ['من مدرب الفريق؟','operations'],
+  ['عطني الملخص المالي','financial'],
+  ['إجمالي الماليات','financial'],
+  ['شنو تدريبات الفريق؟ اليوم','training'],
+]) {
+  test('manager regression / '+question,()=>{
+    assert.deepEqual(route('manager',question,'operations'),{persona,prompt:question});
+  });
+}
+test('absence follow-up does not infer names from aggregate counts',()=>{
+  for(const q of ['ومن منهم غائب؟','منو منهم غايب؟']){
+    const result=route('manager',q,'players');
+    assert.equal(result.persona,'operations');
+    assert.match(result.localReply,/أسماء/);
+    assert.equal(route('manager',q,'financial').localReply,undefined);
+    assert.equal(route('accountant',q,'players').persona,'financial');
+  }
+});
