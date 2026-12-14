@@ -1,3 +1,4 @@
+import { showTestMunqidh } from '@/lib/munqidh-staging';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy, Component, type ReactNode } from 'react';
 import { Menu, Bell, Clock, Target, Loader2, AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { db, prefs, signOut, isRegistering } from '@/lib/store';
@@ -17,6 +18,7 @@ import { Sidebar } from '@/components/Sidebar';
 
 
 /* ── Lazy-loaded views for code splitting ── */
+const TestMunqidh = lazy(() => import('@/components/Munqidh'));
 const Dashboard = lazy(() => import('@/views/Dashboard').then(m => ({ default: m.Dashboard })));
 const Approvals = lazy(() => import('@/views/Approvals').then(m => ({ default: m.Approvals })));
 const Players = lazy(() => import('@/views/Players').then(m => ({ default: m.Players })));
@@ -783,6 +785,14 @@ export default function App() {
             <p className="text-xs font-bold text-red-700 dark:text-red-300 flex-1">{syncError}</p>
             <button onClick={() => setSyncError(null)} className="text-red-400 hover:text-red-600 text-xs font-bold cursor-pointer">&times;</button>
           </div>
+        )}
+
+        {showTestMunqidh(import.meta.env.VITE_SUPABASE_URL, currentUser.role) && (
+          <ErrorBoundary lang={lang}>
+            <Suspense fallback={null}>
+              <TestMunqidh key={currentUser.authUserId} role={currentUser.role} ar={lang === 'ar'} />
+            </Suspense>
+          </ErrorBoundary>
         )}
 
         {/* Main content */}
