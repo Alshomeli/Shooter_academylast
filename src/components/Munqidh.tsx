@@ -122,9 +122,9 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   const id=++cycle.current;
   setPhase('waiting');setError('');setDraft(q);
   const previous=history.current[history.current.length - 1];
-  const {persona,prompt}=resolveMunqidhQuestion(role,q,previous?.persona);
+  const {persona,prompt,localReply}=resolveMunqidhQuestion(role,q,previous?.persona);
   try{
-   const data=await askManagementAI(persona,prompt,ar?'ar':'en',{research:false});
+   const data=localReply ? {reply:localReply} : await askManagementAI(persona,prompt,ar?'ar':'en',{research:false});
    if(id!==cycle.current)return;
    const reply=cleanMunqidhReply(data.reply);
    history.current=[...history.current,{question:q,reply,persona}].slice(-8);
