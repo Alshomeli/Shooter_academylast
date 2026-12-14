@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Volume2, X, Send, AudioLines, Square } from 'lucide-react';
 import { askManagementAI, type ManagementAIPersona } from '@/lib/ai-assistant';
+import { resolveMunqidhQuestion, cleanMunqidhReply } from '@/lib/munqidh-routing';
 
 type Recognition = {
   lang:string; continuous:boolean; interimResults:boolean;
@@ -121,19 +122,11 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   const id=++cycle.current;
   setPhase('waiting');setError('');setDraft(q);
   const previous=history.current[history.current.length - 1];
-  const persona:ManagementAIPersona=role==='accountant'?'financial':role==='receptionist'?'operations':
-    role==='manager'&&/مال|اشتراك|إيراد|ايراد|دفع|مسدد|يسدد|مستحق|مصروف|رسوم|payment|revenue|fee/i.test(q)?'financial':
-    /تدريب|حصة|حصص|training|session/i.test(q)?'training':
-    /مبار|match/i.test(q)?'matches':
-    /لاعب|تقييم|player|rating/i.test(q)?'players':
-    role==='manager'&&/تسجيل|طلب|حضور|غياب|attendance|registration/i.test(q)?'operations':
-    previous?.persona??(role==='coach'?'training':'operations');
-  // Only the current question is sent: prior replies may contain locally rendered private records.
-  const prompt=q;
+  const {persona,prompt}=resolveMunqidhQuestion(role,q,previous?.persona);
   try{
    const data=await askManagementAI(persona,prompt,ar?'ar':'en',{research:false});
    if(id!==cycle.current)return;
-   const reply=data.reply;
+   const reply=cleanMunqidhReply(data.reply);
    history.current=[...history.current,{question:q,reply,persona}].slice(-8);
    setTurns(history.current);setDraft('');
    if((voice||autoSpeak)&&audio)speak(reply);else setPhase('ready');
