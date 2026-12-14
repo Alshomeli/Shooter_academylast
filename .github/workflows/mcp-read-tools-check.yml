@@ -16,5 +16,5 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6
-      - run: deno check supabase/functions/ai-operations-gateway/index.ts supabase/functions/chatgpt-mcp/index.ts
-      - run: deno test supabase/functions/ai-operations-gateway/read-tools_test.ts
+      - run: deno check --node-modules-dir=auto supabase/functions/ai-operations-gateway/index.ts supabase/functions/chatgpt-mcp/index.ts
+      - run: deno test --node-modules-dir=auto supabase/functions/ai-operations-gateway/read-tools_test.ts
