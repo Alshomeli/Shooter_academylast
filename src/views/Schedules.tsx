@@ -725,6 +725,7 @@ function TrainingForm({
     objectives: training?.objectives || '',
   });
 
+  const [requestVideo, setRequestVideo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -742,6 +743,7 @@ function TrainingForm({
         sessionDate: form.sessionDate,
         durationMinutes: Number(form.durationMinutes),
         objectives: form.objectives,
+        requestVideo,
       },
       training?.id,
     );
@@ -815,6 +817,11 @@ function TrainingForm({
           />
         </Field>
 
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={requestVideo} disabled={saving}
+            onChange={event => setRequestVideo(event.target.checked)} />
+          {isAr ? 'اعتماد الحصة وطلب فيديو تعليمي عند الحفظ' : 'Approve session and request a video on save'}
+        </label>
         <div className="flex gap-2 justify-end pt-2">
           <button
             type="button"
@@ -823,7 +830,7 @@ function TrainingForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          <SaveButton loading={saving}>{requestVideo ? (isAr ? 'اعتماد وطلب فيديو' : 'Approve and queue video') : t.save}</SaveButton>
         </div>
       </form>
     </Modal>

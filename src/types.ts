@@ -125,6 +125,7 @@ export interface Match {
 }
 
 export interface Training {
+  requestVideo?: boolean;
   version?: number;
   id: string;
   teamId: string;

@@ -49,6 +49,7 @@ interface MatchRow {
   opponent_score: number; scorers: string | null; notes: string | null;
 }
 interface TrainingRow {
+  request_training_video?: boolean;
   id: string; team_id: string; title: string; session_date: string;
   duration_minutes: number; objectives: string;
 }
@@ -264,6 +265,7 @@ export const matchToRow = (m: Match): MatchRow => ({
 export const trainingToRow = (t: Training): TrainingRow => ({
   id: t.id, team_id: t.teamId, title: t.title, session_date: t.sessionDate,
   duration_minutes: t.durationMinutes, objectives: t.objectives,
+  request_training_video: t.requestVideo || undefined,
 });
 
 export const transactionToRow = (t: Transaction): TransactionRow => ({
