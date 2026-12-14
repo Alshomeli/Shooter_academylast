@@ -1,0 +1,20 @@
+name: MCP read tools check
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/ai-operations-gateway/**'
+      - 'supabase/functions/chatgpt-mcp/**'
+      - '.github/workflows/mcp-read-tools-check.yml'
+permissions:
+  contents: read
+jobs:
+  deno-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - run: deno check --node-modules-dir=auto supabase/functions/ai-operations-gateway/index.ts supabase/functions/chatgpt-mcp/index.ts
+      - run: deno test --node-modules-dir=auto supabase/functions/ai-operations-gateway/read-tools_test.ts
