@@ -1,0 +1,78 @@
+name: Safe release planning (no deployment)
+on:
+  pull_request:
+    paths:
+      - 'scripts/release-plan*'
+      - '.github/workflows/release-plan.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Verified deployed baseline commit (full SHA)
+        required: true
+        type: string
+      candidate:
+        description: Candidate commit (full SHA)
+        required: true
+        type: string
+      functions:
+        description: Comma-separated exact changed function names
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test scripts/release-plan.test.mjs
+  plan:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Create selective plan
+        env:
+          BASELINE_SHA: ${{ inputs.baseline }}
+          CANDIDATE_SHA: ${{ inputs.candidate }}
+          SELECTED_FUNCTIONS: ${{ inputs.functions }}
+        run: node scripts/release-plan.mjs
+      - name: Verify candidate locally
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE_SHA"
+          cd "$RUNNER_TEMP/candidate"
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selective-release-plan
+          path: release-plan/plan.json
+          if-no-files-found: error
+          retention-days: 14
+  administrative-review:
+    if: github.event_name == 'workflow_dispatch'
+    needs: plan
+    environment: production-release-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Planning review only. Production deployment remains disabled. Approval here does not authorize deployment."
