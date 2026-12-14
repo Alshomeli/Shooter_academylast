@@ -1,0 +1,14 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {selectFunctions} from './release-plan.mjs';
+const pair=['chatgpt-mcp','ai-operations-gateway'];
+const paths=pair.map(x=>'supabase/functions/'+x+'/index.ts');
+test('explicit exact paired selection',()=>assert.deepEqual(selectFunctions(paths,pair),[...pair].sort()));
+test('reject missing paired function',()=>assert.throws(()=>selectFunctions([paths[0]],[pair[0]])));
+test('reject unrelated changes',()=>assert.throws(()=>selectFunctions([...paths,'supabase/migrations/change.sql'],pair)));
+test('reject shared dependency',()=>assert.throws(()=>selectFunctions([...paths,'supabase/functions/_shared/x.ts'],pair)));
+test('reject omitted changes',()=>assert.throws(()=>selectFunctions([...paths,'supabase/functions/telegram-reply/index.ts'],pair)));
+test('reject arbitrary function',()=>assert.throws(()=>selectFunctions(['supabase/functions/unknown/index.ts'],['unknown'])));
+test('reject duplicate selection',()=>assert.throws(()=>selectFunctions(paths,[...pair,pair[0]])));
+test('reject unchanged function',()=>assert.throws(()=>selectFunctions(paths,[...pair,'telegram-reply'])));
+test('accept isolated telegram change',()=>assert.deepEqual(selectFunctions(['supabase/functions/telegram-reply/index.ts'],['telegram-reply']),['telegram-reply']));
