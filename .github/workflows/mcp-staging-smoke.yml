@@ -1,0 +1,26 @@
+name: Shooter test MCP integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: shooter-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run staging-only MCP integration
+        env:
+          SHOOTER_TEST_MANAGER_TOKEN: ${{ secrets.SHOOTER_TEST_MANAGER_TOKEN }}
+          SHOOTER_TEST_ACCOUNTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ACCOUNTANT_TOKEN }}
+          SHOOTER_TEST_COACH_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_TOKEN }}
+          SHOOTER_TEST_GOALKEEPER_TOKEN: ${{ secrets.SHOOTER_TEST_GOALKEEPER_TOKEN }}
+          SHOOTER_TEST_ASSISTANT_TOKEN: ${{ secrets.SHOOTER_TEST_ASSISTANT_TOKEN }}
+          SHOOTER_TEST_RECEPTIONIST_TOKEN: ${{ secrets.SHOOTER_TEST_RECEPTIONIST_TOKEN }}
+        run: node scripts/mcp-staging-smoke.mjs
