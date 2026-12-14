@@ -1,0 +1,103 @@
+name: SEO 154 browser login (test only)
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/seo-154-browser-login.yml']
+permissions:
+  contents: read
+jobs:
+  login:
+    if: github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f7bdfcc807403bdec8f1670c5fc489a1e88bad8d
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Install temporary browser runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/shooter-browser"
+          npm install --prefix "$RUNNER_TEMP/shooter-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/shooter-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build pinned snapshot against Shooter test only
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]] || { echo 'Missing non-privileged Shooter test key'; exit 1; }
+          npm run build
+      - name: Verify sitemap and run isolated browser login
+        env:
+          TEST_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+        run: |
+          test -n "$TEST_PASSWORD" || { echo 'Shooter test account unavailable on this branch'; exit 1; }
+          env -u TEST_PASSWORD npm run preview -- --host 127.0.0.1 --port 4173 --strictPort >/tmp/shooter-seo-preview.log 2>&1 &
+          for i in {1..30}; do
+            curl -fsS http://127.0.0.1:4173/sitemap.xml -o /tmp/shooter-seo-sitemap.xml 2>/dev/null && break
+            sleep 1
+          done
+          grep -Fq 'https://shooter.academy/' /tmp/shooter-seo-sitemap.xml
+          if grep -Fq '.bolt.host' /tmp/shooter-seo-sitemap.xml; then echo 'Unexpected legacy host in sitemap'; exit 1; fi
+          node --input-type=commonjs <<'JS'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/shooter-browser/node_modules/playwright');
+          const local = 'http://127.0.0.1:4173';
+          const test = 'https://isqsnmtfdsmokbzvktkc.supabase.co';
+          async function main() {
+            const browser = await chromium.launch();
+            let stage = 'open login form';
+            try {
+              const context = await browser.newContext({ serviceWorkers: 'block' });
+              await context.route('**/*', route => {
+                const url = new URL(route.request().url());
+                return [local, test].includes(url.origin) ? route.continue() : route.abort();
+              });
+              const page = await context.newPage();
+              page.setDefaultTimeout(15000);
+              await page.goto(local + '/?view=login', { waitUntil: 'domcontentloaded' });
+              const password = page.locator('input[type=password]:visible').first();
+              const email = page.locator('input[type=email]:visible').first();
+              await email.fill('qa139-manager@example.invalid');
+              await password.fill(process.env.TEST_PASSWORD);
+              stage = 'Shooter test authentication';
+              const [response] = await Promise.all([
+                page.waitForResponse(response => {
+                  const url = new URL(response.url());
+                  return url.origin === test && url.pathname === '/auth/v1/token' &&
+                    url.searchParams.get('grant_type') === 'password' && response.request().method() === 'POST';
+                }),
+                password.press('Enter')
+              ]);
+              if (!response.ok() || (await response.json()).user?.id !== 'a724c0aa-a2ec-4b3f-91b9-509eb3252374') throw Error();
+              stage = 'leave login screen after authentication';
+              await password.waitFor({ state: 'hidden' });
+              if (new URL(page.url()).origin !== local) throw Error();
+              stage = 'sign out';
+              const publicKey = response.request().headers()['apikey'];
+              await page.evaluate(async ({ origin, publicKey }) => {
+                const key = 'sb-isqsnmtfdsmokbzvktkc-auth-token';
+                const session = JSON.parse(localStorage.getItem(key) || 'null');
+                if (!session?.access_token) return;
+                try {
+                  await fetch(origin + '/auth/v1/logout?scope=local', {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer ' + session.access_token, apikey: publicKey },
+                  });
+                } finally { localStorage.removeItem(key); }
+              }, { origin: test, publicKey });
+              console.log('PASS: Shooter test manager authenticated through the login form and left the login screen.');
+            } catch {
+              console.error('Browser smoke test did not pass: ' + stage);
+              process.exitCode = 1;
+            } finally {
+              await browser.close();
+            }
+          }
+          main().catch(() => { console.error('Browser could not start'); process.exitCode = 1; });
+          JS
