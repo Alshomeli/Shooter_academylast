@@ -168,7 +168,7 @@ function makeServer(authHeader: string) {
     const data = await gatewayCall(authHeader, { mode: "prepare", operation, params });
     return {
       structuredContent: data,
-      content: [{ type: "text", text: "Prepared only. No business data was changed. Show this preview and obtain explicit user confirmation before execution.\n" + JSON.stringify(data) }],
+      content: [{ type: "text" as const, text: "Prepared only. No business data was changed. Show this preview and obtain explicit user confirmation before execution.\n" + JSON.stringify(data) }],
     };
   };
 
