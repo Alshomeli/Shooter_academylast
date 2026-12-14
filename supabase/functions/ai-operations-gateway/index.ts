@@ -1,8 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
+import { readOperations, ReadError } from "./read-tools.ts";
+
 type Operation = "approve_registration" | "review_registration" | "record_subscription_payment" | "record_attendance" | "publish_player_evaluation" | "create_subscription";
-type Mode = "prepare" | "execute" | "cancel" | "history" | "snapshot";
+type Mode = "prepare" | "execute" | "cancel" | "history" | "snapshot" | "read";
 
 const OP_ROLES: Record<Operation, string[]> = {
   approve_registration: ["manager"],
@@ -72,6 +74,7 @@ Deno.serve(async (req) => {
   let body: {
     mode?: Mode;
     operation?: Operation;
+    readOperation?: string;
     params?: Record<string, unknown>;
     requestId?: string;
     confirm?: boolean;
@@ -96,6 +99,19 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (staffError || !staff || staff.status !== "active") return reply(origin, 403, { error: "active_staff_required" });
 
+  // Read requests do not touch action records or business data.
+  if (body.mode === "read") {
+    try {
+      if (!body.params || typeof body.params !== "object" || Array.isArray(body.params)) {
+        return reply(origin, 400, { error: "invalid_params" });
+      }
+      const result = await readOperations(userClient, staff, body.readOperation ?? "", body.params);
+      return reply(origin, 200, { generatedAt: new Date().toISOString(), role: staff.role, ...result });
+    } catch (error) {
+      if (error instanceof ReadError) return reply(origin, error.status, { error: error.code });
+      return reply(origin, 500, { error: "read_failed" });
+    }
+  }
   const nowIso = new Date().toISOString();
   const staleExecutionIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
