@@ -4,8 +4,8 @@ import { askManagementAI, type ManagementAIPersona } from '@/lib/ai-assistant';
 
 type Recognition = {
   lang:string; continuous:boolean; interimResults:boolean;
-  start():void; abort():void;
-  onresult:(event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void;
+  start():void; stop():void; abort():void;
+  onresult:(event:{results:ArrayLike<ArrayLike<{transcript:string}> & {isFinal?:boolean}>})=>void;
   onerror:(event:{error?:string})=>void; onend:()=>void;
 };
 type Engine = new()=>Recognition;
@@ -70,17 +70,25 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   setError('');setPhase('listening');
   try{
    const mic=new EngineClass();active.current=mic;
-   mic.lang=lang;mic.continuous=false;mic.interimResults=false;
+   mic.lang=lang;mic.continuous=false;mic.interimResults=true;
+   let finalText='';
+   let heardText='';
    mic.onresult=e=>{
     if(id!==cycle.current)return;
     const q=Array.from(e.results,r=>r[0].transcript).join(' ').trim();
-    if(!q)return fail();
-    if(/^(توقف|وقف|خلاص|stop)[.!؟]?$/i.test(q)){stop();return}
-    cycle.current++;active.current=null;mic.abort();
+    if(!q)return;
+    heardText=q;setDraft(q);
+    finalText=Array.from(e.results).filter(r=>r.isFinal!==false).map(r=>r[0].transcript).join(' ').trim();
+   };
+   mic.onerror=e=>{if(id===cycle.current){if(heardText)setDraft(heardText);fail(e.error)}};
+   mic.onend=()=>{
+    if(id!==cycle.current)return;
+    active.current=null;
+    const q=finalText;
+    if(!q){stop();if(heardText)setDraft(heardText);return}
+    if(/^(توقف|وقف|خلاص|stop)[.!؟]?$/i.test(q)){stop();setDraft('');return}
     void ask(q,true);
    };
-   mic.onerror=e=>{if(id===cycle.current)fail(e.error)};
-   mic.onend=()=>{if(id===cycle.current)stop()};
    mic.start();
   }catch{fail()}
  }
@@ -120,13 +128,12 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
     /لاعب|تقييم|player|rating/i.test(q)?'players':
     role==='manager'&&/تسجيل|طلب|حضور|غياب|attendance|registration/i.test(q)?'operations':
     previous?.persona??(role==='coach'?'training':'operations');
-  const context=history.current.slice(-3).filter(t=>t.persona===persona)
-   .map(t=>t.question+' → '+t.reply).join('\n').slice(-Math.min(700,1150-q.length));
-  const prompt=context?'Context:\n'+context+'\nCurrent question: '+q:q;
+  // Only the current question is sent: prior replies may contain locally rendered private records.
+  const prompt=q;
   try{
    const data=await askManagementAI(persona,prompt,ar?'ar':'en',{research:false});
    if(id!==cycle.current)return;
-   const reply=(data.provider==='local'?(ar?'ملخص محلي، التحليل الذكي غير متاح حاليًا.\n':'Local summary. AI is unavailable.\n'):'')+data.reply;
+   const reply=data.reply;
    history.current=[...history.current,{question:q,reply,persona}].slice(-8);
    setTurns(history.current);setDraft('');
    if((voice||autoSpeak)&&audio)speak(reply);else setPhase('ready');
@@ -153,7 +160,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
      <input aria-label={ar?'السؤال':'Question'} placeholder={ar?'اكتب سؤالك':'Ask a question'} value={draft} onChange={e=>setDraft(e.target.value)} disabled={!ready} maxLength={1100} className="min-w-0 flex-1 border rounded-xl p-3 bg-transparent"/>
      <button type="submit" disabled={!ready||!draft.trim()} aria-label={ar?'إرسال':'Send'} className="p-3 rounded-xl bg-teal-700 text-white disabled:opacity-50"><Send size={18}/></button>
     </form>
-    {!ready?<button type="button" className="rounded-xl bg-red-700 text-white p-3" onClick={stop}><Square size={16} className="inline"/> {ar?'إيقاف':'Stop'}</button>:EngineClass?<div className="flex gap-2">
+    {!ready?<button type="button" className="rounded-xl bg-red-700 text-white p-3" onClick={()=>{if(phase==='listening'&&active.current){try{active.current.stop()}catch{stop()}}else stop()}}><Square size={16} className="inline"/> {phase==='listening'?(ar?'إنهاء التسجيل وإرسال':'Finish recording and send'):(ar?'إيقاف':'Stop')}</button>:EngineClass?<div className="flex gap-2">
      <button type="button" className="border rounded-xl flex-1 p-3" onClick={()=>{loop.current=false;listen()}}><Mic className="inline" size={18}/> {ar?'سؤال صوتي':'Ask once'}</button>
      {audio&&<button type="button" className="bg-teal-700 rounded-xl text-white flex-1 p-3" onClick={()=>{loop.current=true;listen()}}>{ar?'محادثة صوتية':'Conversation'}</button>}
     </div>:<small>{ar?'الإملاء الصوتي غير متاح في هذا المتصفح.':'Voice input is unavailable in this browser.'}</small>}
