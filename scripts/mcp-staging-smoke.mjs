@@ -76,6 +76,44 @@ for(const [role,allowed] of Object.entries(roles)){
     assert(data.total===expected[role],role+" name search scope mismatch");
     assert(data.rows.every(row=>["qa139-p1","qa139-p2"].includes(row.id)),role+" unexpected fixture row");
   }
+
+  // Exhaust all pages, not only the first two rows. Restrict assertions to synthetic fixture IDs.
+  const fixturePlayers=Array.from({length:40},(_,i)=>"qa139-p"+(i+1));
+  const permitted=fixturePlayers.filter((_,i)=>role==="COACH"||role==="ASSISTANT"?i<16:role==="COACH_B"?i>=16:role==="GOALKEEPER"?(i+1)%8===0:true);
+  const expectedSet=new Set(permitted);
+  async function collect(name,args={}){
+    const rows=[]; let total=null;
+    for(let offset=0;offset<=10000;offset+=50){
+      const res=await rpc(token,"tools/call",{name,arguments:{...args,offset,limit:50}},version);
+      assert(!res.isError,role+" "+name+" paging failed");
+      const data=res.structuredContent??JSON.parse(res.content[0].text);
+      assert(data.role===expectedRoles[role]&&Array.isArray(data.rows)&&data.offset===offset&&data.limit===50,role+" invalid page envelope");
+      assert(Number.isInteger(data.total)&&data.total>=0&&data.rows.length<=50,role+" invalid page metadata");
+      if(total===null)total=data.total;
+      assert(total===data.total,role+" dataset changed during test");
+      rows.push(...data.rows);
+      assert(data.hasMore===(offset+50<total),role+" incorrect hasMore");
+      if(!data.hasMore){
+        assert(rows.length===total&&new Set(rows.map(r=>r.id)).size===rows.length,role+" missing or duplicate rows");
+        return rows;
+      }
+    }
+    throw Error(role+" pagination scope exceeded");
+  }
+  const visible=(await collect("search_players")).filter(r=>fixturePlayers.includes(r.id));
+  assert(visible.length===permitted.length&&visible.every(r=>expectedSet.has(r.id)),role+" player fixture scope mismatch");
+  const attendance=(await collect("list_attendance")).filter(r=>fixturePlayers.includes(r.player_id));
+  assert(attendance.length===permitted.length*3&&attendance.every(r=>expectedSet.has(r.player_id)),role+" attendance fixture scope mismatch");
+  if(allowed.includes("list_evaluations")){
+    const expectedCount={MANAGER:20,COACH:9,COACH_B:11,GOALKEEPER:2,ASSISTANT:9}[role];
+    const evaluations=(await collect("list_evaluations")).filter(r=>fixturePlayers.includes(r.player_id));
+    assert(evaluations.length===expectedCount&&evaluations.every(r=>expectedSet.has(r.player_id)),role+" evaluation fixture scope mismatch");
+  }
+  if(allowed.includes("list_unpaid_subscriptions")){
+    const unpaid=(await collect("list_unpaid_subscriptions")).filter(r=>fixturePlayers.includes(r.player_id));
+    assert(unpaid.length===40&&unpaid.every(r=>expectedSet.has(r.player_id)&&Number(r.amount)===25),role+" subscription fixture mismatch");
+  }
+  console.log("PASS "+role+" exhaustive fixture scope");
   tested++;
 }
 assert(tested===Object.keys(roles).length,"incomplete role coverage; supply all seven test sessions");
