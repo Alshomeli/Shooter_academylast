@@ -6,7 +6,7 @@ export function resolveMunqidhQuestion(role:string,question:string,previous?:Man
  const follow=/^(?:كمل|اكمل|تابع|واصل|عطني التفاصيل|اعطني التفاصيل|راجع|continue|details|more)[.!؟?\s]*$/i.test(n);
  const allowed:Record<string,ManagementAIPersona[]>={manager:['financial','operations','documents','communication','players','training','matches','scout'],accountant:['financial'],receptionist:['operations'],coach:['players','training','matches','scout']};
  const fallback:ManagementAIPersona=role==='accountant'?'financial':role==='coach'?'training':'operations';
- let persona=fallback;
+ let persona:ManagementAIPersona=fallback;
  let prompt=q;
  if(follow && previous && allowed[role]?.includes(previous)){
   persona=previous;
@@ -16,6 +16,7 @@ export function resolveMunqidhQuestion(role:string,question:string,previous?:Man
  }else if(role==='manager'){
   if(/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(n))persona='operations';
   else if(/اشتراك|ايراد|دفع|مسدد|يسدد|سداد|مستحق|مصروف|رسوم|مالي|ماليه|payment|revenue|fee|subscription/i.test(n))persona='financial';
+  else if(/فئات|فئه|فرق|فريق|age groups?|categor(?:y|ies)|teams?/i.test(n) && !/تقييم|مبار|حضور|غياب|evaluation|match|attendance/i.test(n))persona='operations';
   else if(/موظف|مدرب|طاقم|تسجيل|طلب|حضور|غياب|staff|coach|employee|attendance|registration/i.test(n))persona='operations';
   else if(/تدريب|حصه|حصص|training|session/i.test(n))persona='training';
   else if(/مبار|match/i.test(n))persona='matches';
