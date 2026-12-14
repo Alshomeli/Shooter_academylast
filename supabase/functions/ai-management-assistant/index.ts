@@ -112,6 +112,37 @@ if(b.mode==="research"){
 // Deterministic manager overview: only authenticated, RLS-visible counts; never send this cross-domain snapshot to Gemini.
 const normalized=q.normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه");
 const overview=/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(normalized);
+// Manager-only directory questions: return authorized records locally, not through Gemini.
+const directoryQuestion=/(?:فئ[هةا]|فئات|فرق|فريق|مدرب|طاقم|موظف|age groups?|categor(?:y|ies)|teams?|coach|staff|employee)/i.test(normalized);
+const directoryDetail=/(?:ما هي|ماهي|من هم|من هو|اسم|قائمه|عدد|كم|اذكر|عرض|وزع|كل|الموجود|المسجل|المسؤول|مواعيد|what|who|which|list|name|count|how many|show)/i.test(normalized);
+const directoryExcluded=/(?:اشتراك|دفع|سداد|مسدد|مستحق|ايراد|رسوم|مالي|ماليه|مصروف|راتب|حضور|غياب|تقييم|مبار|حصه|حصص|payment|subscription|revenue|salary|attendance|evaluation|match|session)/i.test(normalized);
+if(m.role==="manager" && persona==="operations" && !overview && directoryQuestion && directoryDetail && !directoryExcluded){
+ const [staffResult,teamResult,playerResult]=await Promise.all([
+  sb.from("staff").select("id,name,role,status,coach_kind").limit(1000),
+  sb.from("teams").select("id,name,age_group,status,coach_id,goalkeeper_coach_id,training_days,training_time").limit(1000),
+  sb.from("players").select("id,team_id,status").limit(1000)
+ ]);
+ if([staffResult,teamResult,playerResult].some(r=>r.error||!r.data||r.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const staffList=staffResult.data||[],teamList=teamResult.data||[],playerList=playerResult.data||[];
+ const coachList=staffList.filter(r=>["coach","assistant_coach","goalkeeper_coach"].includes(r.role));
+ const activeCoaches=coachList.filter(r=>r.status==="active");
+ const staffNames=new Map(staffList.map(r=>[r.id,r.name]));
+ const ar=lang==="ar";
+ const unknown=ar?"غير محدد ضمن البيانات المتاحة":"Not available in visible data";
+ const lines=[ar?"بيانات الأكاديمية من السجلات المتاحة ضمن صلاحياتك:":"Academy directory from authorized records:",
+  ar?"المدربون المسجلون: "+coachList.length+"، النشطون: "+activeCoaches.length:"Registered coaches: "+coachList.length+", active: "+activeCoaches.length,
+  ...coachList.map(r=>String(r.name)+" | "+String(r.coach_kind==="goalkeeper"?(ar?"مدرب حراس":"Goalkeeper coach"):r.role==="assistant_coach"?(ar?"مدرب مساعد":"Assistant coach"):(ar?"مدرب":"Coach"))+" | "+(r.status==="active"?(ar?"نشط":"Active"):String(r.status))),
+  ar?"الموظفون المسجلون: "+staffList.length+"، النشطون: "+staffList.filter(r=>r.status==="active").length:"Registered staff: "+staffList.length+", active: "+staffList.filter(r=>r.status==="active").length,
+  ar?"الفرق المسجلة: "+teamList.length:"Registered teams: "+teamList.length,
+  ...teamList.map(t=>{
+   const members=playerList.filter(p=>p.team_id===t.id);
+   const label=String(t.age_group||t.name||unknown);
+   const coach=staffNames.get(t.coach_id)||unknown;
+   const keeper=staffNames.get(t.goalkeeper_coach_id)||unknown;
+   return ar?label+" | الحالة: "+String(t.status)+" | المدرب: "+coach+" | مدرب الحراس: "+keeper+" | اللاعبون: "+members.length+"، النشطون: "+members.filter(p=>p.status==="active").length+" | أيام التدريب: "+(t.training_days||[]).join("، ")+" | الوقت: "+String(t.training_time||unknown):label+" | Status: "+String(t.status)+" | Coach: "+coach+" | GK coach: "+keeper+" | Players: "+members.length+", active: "+members.filter(p=>p.status==="active").length+" | Training: "+(t.training_days||[]).join(", ")+" "+String(t.training_time||unknown);
+  })];
+ return json({reply:lines.join("\n"),provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const staffCount=/(?:كم|عدد|how many|count|number of).*(?:موظف|مدرب|طاقم|staff|coach|employee)/i.test(normalized);
 const attendanceCount=/^(?:هل هناك|هل يوجد|هل في|كم|عدد|how many|is there|are there).*حضور|^how many.*attendance/i.test(normalized);
 if(persona==="operations" && m.role==="manager" && (overview||staffCount||attendanceCount)){
