@@ -1,0 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = resolve(process.argv[2] ?? '.');
+const read = path => readFileSync(resolve(root, path), 'utf8');
+const origin = 'https://shooter.academy';
+const html = read('index.html');
+const sitemap = read('public/sitemap.xml');
+const robots = read('public/robots.txt');
+for (const file of [html, sitemap, robots]) assert.doesNotMatch(file, /\.bolt\.host/i);
+assert.ok(html.includes('rel="canonical" href="' + origin + '/"'));
+assert.ok(html.includes('property="og:url" content="' + origin + '/"'));
+assert.ok(robots.includes('Sitemap: ' + origin + '/sitemap.xml'));
+for (const path of ['/', '/?lang=en']) assert.ok(sitemap.includes('<loc>' + origin + path + '</loc>'));
+const routing = read('src/lib/official-site.ts');
+assert.ok(routing.includes("OFFICIAL_ORIGIN = '" + origin + "'"));
+assert.ok(routing.includes('shooter-academy-new-1vvk.bolt.host'));
+const entry = read('src/main.tsx');
+assert.ok(entry.includes('officialRedirect(window.location)') && entry.includes('window.location.replace(destination)'));
+assert.match(read('src/views/AcademyHome.tsx'), /const shareUrl = new URL\(.*OFFICIAL_ORIGIN\)/);
+console.log('Official domain checks passed');
