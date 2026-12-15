@@ -1,26 +1,16 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { deletePlayerDocument, removeObjectIdempotently, type ActiveStaff } from "./core.ts";
 
-const ALLOWED_ORIGINS = new Set([
-  "https://shooter.academy",
-  "https://www.shooter.academy",
-  "https://shooter-academy-new-1vvk.bolt.host",
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-]);
-
-const corsHeadersFor = (origin: string | null) => ({
-  "Access-Control-Allow-Origin":
-    origin && ALLOWED_ORIGINS.has(origin) ? origin : "https://shooter.academy",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
-  "Vary": "Origin",
-});
+};
 
-function json(body: unknown, status: number, origin: string | null): Response {
+function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeadersFor(origin), "Content-Type": "application/json" },
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 }
 
@@ -47,18 +37,17 @@ async function getActiveStaff(admin: ReturnType<typeof createClient>, userId: st
 }
 
 Deno.serve(async (req: Request) => {
-  const origin = req.headers.get("Origin");
-  if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeadersFor(origin) });
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
+  if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   const userId = await getCallerId(req);
-  if (!userId) return json({ error: "Authentication required" }, 401, origin);
+  if (!userId) return json({ error: "Authentication required" }, 401);
 
   let payload: { documentId?: unknown };
   try {
     payload = await req.json();
   } catch {
-    return json({ error: "Invalid JSON body" }, 400, origin);
+    return json({ error: "Invalid JSON body" }, 400);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -72,7 +61,7 @@ Deno.serve(async (req: Request) => {
     staff = await getActiveStaff(admin, userId);
   } catch (error) {
     console.error("[delete-player-file] staff lookup failed", error instanceof Error ? error.message : "unknown error");
-    return json({ error: "Authorization check failed" }, 500, origin);
+    return json({ error: "Authorization check failed" }, 500);
   }
 
   const result = await deletePlayerDocument(payload?.documentId, staff, {
@@ -131,5 +120,5 @@ Deno.serve(async (req: Request) => {
       if (error) throw error;
     },
   });
-  return json(result.body, result.status, origin);
+  return json(result.body, result.status);
 });
