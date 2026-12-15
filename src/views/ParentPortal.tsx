@@ -22,6 +22,7 @@ import { tr } from '@/lib/i18n';
 import { uploadPlayerFile } from '@/lib/uploads';
 import { Home, Users, Upload, Shield, Sun, Moon, Trophy } from 'lucide-react';
 
+import { handleAcademyLogoError, navigationLogo } from '@/lib/branding';
 import { ParentActivities } from '@/components/ParentActivities';
 import { ParentOnboardingTour } from '@/components/ParentOnboardingTour';
 import { readPublicContent } from '@/lib/site-content';
@@ -97,18 +98,21 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   }, [lang]);
   const sections = [
     { id: 'overview', ar: 'الرئيسية', en: 'Home', icon: Home },
-    { id: 'children', ar: 'أبنائي', en: 'My children', icon: Users },
-    { id: 'subscriptions', ar: 'الاشتراكات', en: 'Subscriptions', icon: CreditCard },
-    { id: 'documents', ar: 'المستندات', en: 'Documents', icon: FileText },
-    { id: 'evaluations', ar: 'التقييمات', en: 'Evaluations', icon: Star },
-    { id: 'parent-reviews', ar: 'رأيك في الأكاديمية', en: 'Review the academy', icon: Star },
+    { id: 'children', ar: 'أبنائي', en: 'My children', short: text('أبنائي', 'Children'), icon: Users },
+    { id: 'subscriptions', ar: 'الاشتراكات', en: 'Subscriptions', short: text('الاشتراكات', 'Plans'), icon: CreditCard },
+    { id: 'documents', ar: 'المستندات', en: 'Documents', short: text('الملفات', 'Files'), icon: FileText },
+    { id: 'evaluations', ar: 'التقييمات', en: 'Evaluations', short: text('التقييمات', 'Ratings'), icon: Star },
+    { id: 'parent-reviews', ar: 'رأيك في الأكاديمية', en: 'Review the academy', short: text('رأيك', 'Review'), icon: Star },
     { id: 'trainings', ar: 'التدريبات', en: 'Training', icon: CalendarCheck2 },
     { id: 'competitions', ar: 'المنافسات', en: 'Competitions', icon: Trophy },
     { id: 'attendance', ar: 'الحضور', en: 'Attendance', icon: CalendarCheck2 },
   ];
   const navigate = (id: string) => {
-    setActiveSection(id);
-    document.getElementById('parent-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Before a player is linked, take the parent to the account status message.
+    const target = document.getElementById('parent-' + id) ?? document.getElementById('parent-children');
+    if (!target) return;
+    setActiveSection(target.id.slice('parent-'.length));
+    target.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   };
 
   const [ready, setReady] = useState(false);
@@ -314,12 +318,12 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   return <main id="parent-overview" className={`parent-portal parent-arena min-h-screen p-3 sm:p-6 ${darkMode ? 'dark text-slate-100' : 'arena-light text-slate-900'}`} dir={ar ? 'rtl' : 'ltr'}>
     <div className="max-w-7xl mx-auto space-y-4">
       <header className="arena-header">
-        <a href="#parent-overview" className="arena-brand"><img src={settings?.logoUrl || '/1790474303638.jpg'} alt={academyName} /><span><strong>{text('أكاديمية شوتر', 'Shooter Academy')}</strong><small>SHOOTER ACADEMY</small></span></a>
+        <a href="#parent-overview" className="arena-brand"><img src={navigationLogo(settings?.logoUrl)} onError={handleAcademyLogoError} alt={academyName} /><span><strong>{text('أكاديمية شوتر', 'Shooter Academy')}</strong><small>SHOOTER ACADEMY</small></span></a>
         <div className="arena-account"><UserRound className="h-8 w-8"/><div><strong>{text('مرحبًا، ', 'Welcome, ')}{user.name}</strong><small>{text('ولي الأمر', 'Parent')}</small></div></div>
         <div className="arena-actions"><PublicHomeLink lang={lang} darkMode={darkMode}/><button type="button" className="arena-theme-toggle" onClick={() => setDarkMode(!darkMode)} aria-label={text('الوضع النهاري', 'Light mode')} aria-pressed={!darkMode} title={darkMode ? text('تفعيل الوضع النهاري', 'Switch to light mode') : text('تفعيل الوضع الليلي', 'Switch to dark mode')}>{darkMode ? <Sun className="h-4 w-4" aria-hidden="true"/> : <Moon className="h-4 w-4" aria-hidden="true"/>}<span>{darkMode ? text('نهاري', 'Light') : text('ليلي', 'Dark')}</span></button><button onClick={() => setLang(ar ? 'en' : 'ar')}>{ar ? 'English' : 'العربية'}</button><button onClick={() => void refresh()} aria-label={text('تحديث البيانات', 'Refresh data')}><RefreshCw className="h-4 w-4"/></button><button onClick={onLogout} aria-label={text('تسجيل الخروج','Sign out')}><LogOut className="h-4 w-4"/></button></div>
         <ParentOnboardingTour userId={user.authUserId || user.id} lang={lang} navigate={navigate} />
         <nav className="arena-top-nav" aria-label={text('القائمة الرئيسية لولي الأمر','Parent main navigation')}>
-          {sections.map(item=><button key={item.id} aria-current={activeSection===item.id?'page':undefined} onClick={()=>navigate(item.id)} className={activeSection===item.id?'active':''}><item.icon className="h-4 w-4"/>{ar?item.ar:item.en}</button>)}
+          {sections.map(item=><button key={item.id} aria-current={activeSection===item.id?'location':undefined} onClick={()=>navigate(item.id)} className={activeSection===item.id?'active':''}><item.icon className="h-4 w-4"/>{ar?item.ar:item.en}</button>)}
         </nav>
       </header>
       <section aria-label={text('أرسل رأيك في الأكاديمية','Review the academy')} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-slate-900 dark:border-red-800 dark:bg-red-950/30 dark:text-slate-100">
@@ -593,7 +597,18 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           <Registration key={editor === 'new' ? 'new' : editor.id} initial={editor === 'new' ? undefined : editor} lang={lang} onSaved={refresh} onBusyChange={setRegistrationBusy} onExit={() => { if (!registrationBusy) setEditor(null); }} />
         </Suspense>}
       </Modal>
-      <nav className="arena-bottom-nav" aria-label={text('التنقل السريع','Quick navigation')}>{sections.filter(x=>!['attendance','trainings','competitions'].includes(x.id)).map(item=><button key={item.id} onClick={()=>navigate(item.id)} aria-current={activeSection===item.id?'page':undefined}><item.icon className="h-5 w-5"/><span>{ar?item.ar:item.en}</span></button>)}</nav>
+      <nav className="arena-bottom-nav" aria-label={text('التنقل السريع', 'Quick navigation')}>
+        {sections.filter(item => !['attendance', 'trainings', 'competitions'].includes(item.id)).map(item => {
+          const label = ar ? item.ar : item.en;
+          const short = item.short ?? label;
+          return <button
+            key={item.id}
+            onClick={() => navigate(item.id)}
+            aria-current={activeSection === item.id ? 'location' : undefined}
+            aria-label={short === label ? undefined : short + ' – ' + label}
+          ><item.icon className="h-5 w-5"/><span>{short}</span></button>;
+        })}
+      </nav>
     </div>
   </main>;
 }

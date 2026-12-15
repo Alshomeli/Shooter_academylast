@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
 import type { Lang } from '@/types';
 
@@ -27,9 +28,9 @@ export function ParentOnboardingTour({ userId, lang, navigate }: { userId: strin
   };
   const ar = lang === 'ar';
   return <>
-    <button type="button" onClick={() => { setIndex(0); navigate('overview'); }} className="fixed bottom-5 end-5 z-40 rounded-full bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-slate-100 dark:text-slate-900" aria-label={ar ? 'إعادة الجولة التعريفية' : 'Restart guided tour'}>{ar ? '❔ المساعدة' : '❔ Help'}</button>
-    {index !== null && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
-      <section role="dialog" aria-modal="true" aria-labelledby="parent-tour-title" dir={ar ? 'rtl' : 'ltr'} className="w-full max-w-md rounded-2xl bg-white p-6 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
+    <button type="button" onClick={() => { setIndex(0); navigate('overview'); }} className="arena-tour-help fixed bottom-5 end-5 z-40 rounded-full bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-slate-100 dark:text-slate-900" aria-label={ar ? 'إعادة الجولة التعريفية' : 'Restart guided tour'}>{ar ? '❔ المساعدة' : '❔ Help'}</button>
+    {index !== null && createPortal(<div dir={ar ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="presentation">
+      <section role="dialog" aria-modal="true" aria-labelledby="parent-tour-title" dir={ar ? 'rtl' : 'ltr'} className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
         <p className="mb-2 text-sm text-slate-500 dark:text-slate-300">{ar ? 'خطوة' : 'Step'} {index + 1} / {steps.length}</p>
         <h2 id="parent-tour-title" className="mb-4 text-xl font-bold">{ar ? 'دليلك في شوتر' : 'Your Shooter guide'}</h2>
         <p className="mb-6 text-base leading-8">{ar ? steps[index].ar : steps[index].en}</p>
@@ -38,6 +39,6 @@ export function ParentOnboardingTour({ userId, lang, navigate }: { userId: strin
           <button type="button" onClick={next} autoFocus className="rounded-lg bg-red-700 px-5 py-2 font-semibold text-white">{index === steps.length - 1 ? (ar ? 'إنهاء' : 'Finish') : (ar ? 'التالي' : 'Next')}</button>
         </div>
       </section>
-    </div>}
+    </div>, document.body)}
   </>;
 }

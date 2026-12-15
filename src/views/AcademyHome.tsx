@@ -167,7 +167,7 @@ export default function AcademyHome() {
       alternate.href = new URL(path, OFFICIAL_ORIGIN).toString();
       if (!alternate.parentNode) document.head.appendChild(alternate);
     }
-    document.title = lang === 'en' ? 'Shooter Football Academy | Bahrain' : 'أكاديمية شوتر لكرة القدم | Shooter Academy';
+    document.title = lang === 'en' ? 'Shooter Football Academy | Bahrain' : 'أكاديمية شوتر لكرة القدم في البحرين | Shooter Academy';
     const summary = lang === 'en'
       ? 'Shooter Academy in Bahrain develops young football talent through skills training, fitness, and teamwork.'
       : 'أكاديمية شوتر لكرة القدم في البحرين. تطوير مهارات اللاعبين واللياقة البدنية وروح الفريق. اكتشف برامجنا وتابع أخبار الأكاديمية.';
@@ -179,6 +179,7 @@ export default function AcademyHome() {
       ['meta[property="og:title"]', document.title],
       ['meta[property="og:description"]', summary],
       ['meta[property="og:locale"]', lang === 'en' ? 'en_US' : 'ar_BH'],
+      ['meta[property="og:locale:alternate"]', lang === 'en' ? 'ar_BH' : 'en_US'],
       ['meta[name="twitter:title"]', document.title],
       ['meta[name="twitter:description"]', summary],
     ] as const) document.querySelector<HTMLMetaElement>(selector)?.setAttribute('content', value);
@@ -188,9 +189,9 @@ export default function AcademyHome() {
     <header className="ah-header">
       <a href="#top" className="ah-brand"><img src="/shooter-header-logo.webp" width="54" height="60" alt={tr("شعار أكاديمية شوتر")}/><span>{tr("أكاديمية شوتر")}<small>SHOOTER ACADEMY</small></span></a>
       <nav className={`ah-nav ${menu ? 'is-open' : ''}`} id="ah-navigation" aria-label={tr("التنقل الرئيسي")}>{navigation.map(([id,label]) => <a href={`#${id}`} key={id} onClick={() => setMenu(false)}>{tr(label)}</a>)}</nav>
-      <button type="button" className="ah-language-toggle" onClick={toggleLanguage} aria-label={lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'} title={lang === 'ar' ? 'Switch to English' : 'العودة إلى العربية'} lang={lang === 'ar' ? 'en' : 'ar'}>{lang === 'ar' ? 'EN' : 'عربي'}</button>
+      <button type="button" className="ah-language-toggle" onClick={toggleLanguage} aria-label={lang === 'ar' ? 'EN – Switch to English' : 'عربي – التبديل إلى العربية'} title={lang === 'ar' ? 'Switch to English' : 'العودة إلى العربية'} lang={lang === 'ar' ? 'en' : 'ar'}>{lang === 'ar' ? 'EN' : 'عربي'}</button>
       <button type="button" className="ah-theme-toggle" onClick={() => setDarkMode(v => !v)} aria-label={darkMode ? tr("تفعيل الوضع النهاري") : tr("تفعيل الوضع الليلي")} aria-pressed={darkMode} title={darkMode ? tr("تفعيل الوضع النهاري") : tr("تفعيل الوضع الليلي")}>{darkMode ? <Sun size={18}/> : <Moon size={18}/>}<span>{darkMode ? tr("نهاري") : tr("ليلي")}</span></button>
-      <a className="ah-button ah-login" href={platform}>{tr("دخول منصة الأكاديمية")} <ArrowUpLeft size={17}/></a>
+      <a className="ah-button ah-login" href={platform}><span className="ah-login-full">{tr("دخول منصة الأكاديمية")}</span><span className="ah-login-short">{lang === 'ar' ? 'دخول' : 'Sign in'}</span> <ArrowUpLeft size={17}/></a>
       <button className="ah-menu" onClick={() => setMenu(v => !v)} aria-expanded={menu} aria-controls="ah-navigation" aria-label={menu ? tr("إغلاق القائمة") : tr("فتح القائمة")}>{menu ? <X/> : <Menu/>}</button>
     </header>
     <main>
@@ -201,7 +202,7 @@ export default function AcademyHome() {
       {contentError && <p role="status" className="ah-muted">{tr("تعذّر تحميل آخر المحتوى. يرجى تحديث الصفحة.")}</p>}
       <section className={`ah-image-banner ${lang === 'en' ? 'ah-image-banner-en' : ''}`} aria-labelledby="ah-title">
         <figure className="ah-banner-figure">
-          <img src="/images/1000391344.jpg" srcSet="/images/1000391344-768.webp 768w, /images/1000391344.jpg 1918w" sizes="100vw" alt={lang === 'ar' ? 'أكاديمية شوتر لكرة القدم - لاعبون وشعار الأكاديمية، هنا تبدأ رحلتك الكروية' : 'Shooter Football Academy players and academy crest — your football journey starts here'} title={lang === 'ar' ? 'أكاديمية شوتر لكرة القدم | Shooter Academy' : 'Shooter Football Academy'} width={1918} height={820} loading="eager" fetchPriority="high" />
+          <img src="/images/1000391344.jpg" srcSet="/images/1000391344-768.webp 768w, /images/1000391344.jpg 1918w" sizes="100vw" alt={lang === 'ar' ? 'أكاديمية شوتر لكرة القدم - لاعبون وشعار الأكاديمية، هنا تبدأ رحلتك الكروية' : 'Shooter Football Academy players and academy crest — your football journey starts here'} title={lang === 'ar' ? 'أكاديمية شوتر لكرة القدم في البحرين | Shooter Academy' : 'Shooter Football Academy'} width={1918} height={820} loading="eager" fetchPriority="high" />
           {lang === 'ar' ? <>
             <a className="ah-banner-hotspot ah-banner-login" href={platform} aria-label="دخول منصة الأكاديمية"><span className="sr-only">دخول منصة الأكاديمية</span></a>
             <a className="ah-banner-hotspot ah-banner-programs" href="#programs" aria-label="اكتشف برامجنا التدريبية"><span className="sr-only">اكتشف برامجنا</span></a>

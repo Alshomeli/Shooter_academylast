@@ -292,3 +292,20 @@
 /* Dates remain readable against both public news-card backgrounds. */
 .academy-home .ah-news time{color:#536074}
 .academy-home.ah-dark .ah-news time{color:#c3ccda}
+
+.ah-login-short { display: none; }
+@media (max-width: 600px) {
+  .ah-header { flex-wrap: wrap; gap: 6px; padding-inline: 3%; }
+  .ah-header .ah-brand { gap: 5px; }
+  .ah-header .ah-language-toggle { order: 0; }
+  .ah-header .ah-language-toggle, .ah-header .ah-theme-toggle, .ah-header .ah-menu, .ah-header .ah-login {
+    min-width: 44px; min-height: 44px; align-items: center; justify-content: center; padding: 6px;
+  }
+  .ah-header .ah-theme-toggle span, .ah-login-full, .ah-login svg { display: none; }
+  .ah-login-short { display: inline; font-size: 13px; }
+  .ah-nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  .ah-nav.is-open { max-height: 55dvh; overflow-y: auto; row-gap: 4px; }
+}
+@media (max-width: 395px) {
+  .ah-header .ah-brand span { display: none; }
+}

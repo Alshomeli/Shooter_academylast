@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import {
   LayoutDashboard, ShieldCheck, Users, UsersRound,
   Trophy, Dumbbell, Wallet, ClipboardCheck, CalendarDays,
@@ -7,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { CurrentUser, Lang, Role, ViewId } from '@/types';
 import { tr } from '@/lib/i18n';
-import { academyLogoSource, handleAcademyLogoError } from '@/lib/branding';
+import { navigationLogo, handleAcademyLogoError } from '@/lib/branding';
 
 interface SidebarProps {
   currentTab: ViewId;
@@ -57,7 +58,22 @@ export function Sidebar({
   const isAr = lang === 'ar';
   const ROLE_OPTIONS = getRoleOptions(lang);
   const brandName = academyName?.trim() || t.academyShort;
-  const selectedLogo = academyLogoSource(logoUrl);
+  const selectedLogo = navigationLogo(logoUrl);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const opener = document.activeElement;
+    closeButton.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (opener instanceof window.HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [mobileOpen, setMobileOpen]);
 
   const navSections: NavSection[] = [
     {
@@ -115,7 +131,7 @@ export function Sidebar({
       <aside
         id="sidebar"
         className={`shooter-sidebar fixed lg:sticky top-0 inset-y-0 right-0 z-50 lg:z-auto w-72 h-[100dvh] max-h-[100dvh] overflow-hidden lg:self-start flex flex-col shrink-0 shadow-2xl transition-all duration-300 ${
-          mobileOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'
+          mobileOpen ? 'translate-x-0' : 'invisible lg:visible translate-x-full lg:translate-x-0'
         } ${darkMode ? 'bg-slate-950 text-slate-100 border-l border-slate-900' : 'bg-slate-900 text-white border-l border-slate-800'}`}
       >
         <div className="flex min-h-0 flex-1 flex-col">
@@ -129,7 +145,7 @@ export function Sidebar({
               <h1 className="font-black text-xs lg:text-sm text-slate-200 tracking-tight leading-tight">{brandName}</h1>
               <p className="hidden lg:block text-[9px] text-brand-500 font-semibold mt-0.5">{t.systemTitle}</p>
             </div>
-            <button onClick={() => setMobileOpen(false)} aria-label={lang === 'ar' ? 'إغلاق القائمة' : 'Close menu'} className="lg:hidden p-1.5 rounded-lg hover:bg-slate-800 transition focus:outline-none focus:ring-2 focus:ring-brand-500/70"
+            <button ref={closeButton} onClick={() => setMobileOpen(false)} aria-label={lang === 'ar' ? 'إغلاق القائمة' : 'Close menu'} className="lg:hidden p-3 rounded-lg hover:bg-slate-800 transition focus:outline-none focus:ring-2 focus:ring-brand-500/70"
             >
               <X className="h-5 w-5" />
             </button>

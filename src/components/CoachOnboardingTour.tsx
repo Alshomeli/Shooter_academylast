@@ -20,7 +20,7 @@ export function CoachOnboardingTour({ userId, lang, navigate }: { userId: string
   return <>
     <button type="button" className="fixed bottom-5 end-5 z-40 rounded-full bg-slate-800 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-slate-100 dark:text-slate-900" onClick={() => { setIndex(0); navigate('dashboard'); }}>{ar ? '❔ المساعدة' : '❔ Help'}</button>
     {index !== null && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <section role="dialog" aria-modal="true" aria-labelledby="coach-tour-title" dir={ar ? 'rtl' : 'ltr'} className="w-full max-w-md rounded-2xl bg-white p-6 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
+      <section role="dialog" aria-modal="true" aria-labelledby="coach-tour-title" dir={ar ? 'rtl' : 'ltr'} className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl bg-white p-6 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white">
         <p className="mb-2 text-sm text-slate-500">{ar ? 'خطوة' : 'Step'} {index + 1} / {steps.length}</p>
         <h2 id="coach-tour-title" className="mb-4 text-xl font-bold">{ar ? 'دليل المدرب' : 'Coach guide'}</h2>
         <p className="mb-6 text-base leading-8">{ar ? steps[index].ar : steps[index].en}</p>
