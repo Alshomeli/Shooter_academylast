@@ -1,4 +1,9 @@
 import type { ManagementAIPersona } from './ai-assistant';
+import type { Role } from '@/types';
+
+export function canDisplayMunqidh(accountRole: Role | undefined, activeRole: Role) {
+  return accountRole === 'manager' && activeRole === 'manager';
+}
 
 export function resolveMunqidhQuestion(role:string,question:string,previous?:ManagementAIPersona):{persona:ManagementAIPersona;prompt:string;localReply?:string}{
  const q=question.trim();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {resolveMunqidhQuestion,cleanMunqidhReply} from '../src/lib/munqidh-routing.ts';
+import {canDisplayMunqidh,resolveMunqidhQuestion,cleanMunqidhReply} from '../src/lib/munqidh-routing.ts';
 test('new manager questions do not inherit finance',()=>{
  for(const q of ['كم عدد المدربين','كم عدد الموظفين','هل هناك تسجيل حضور','اعطيني ملخص شامل عن الاكاديميه'])
   assert.equal(resolveMunqidhQuestion('manager',q,'financial').persona,'operations',q);
@@ -24,4 +24,22 @@ test('cross-domain summary returns locally after manager authorization and befor
  assert.ok(gate>=0&&branch>gate&&local>branch&&local<s.indexOf('const payload='));
  assert.match(s,/finishReason==="MAX_TOKENS"/);
  assert.match(s,/maxOutputTokens:designingPlan\?4096:3072/);
+});
+
+test('only the manager account in the manager portal can open Munqidh', () => {
+  const roles = ['manager','coach','parent','player','accountant','receptionist','assistant_coach','goalkeeper_coach',undefined];
+  for (const account of roles) {
+    for (const view of roles) {
+      assert.equal(canDisplayMunqidh(account, view), account === 'manager' && view === 'manager');
+    }
+  }
+});
+
+test('floating chat and both AI Center shortcuts use the same visibility decision', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const center = readFileSync(new URL('../src/views/AICenter.tsx', import.meta.url), 'utf8');
+  assert.match(app, /const canShowMunqidh = canDisplayMunqidh\(currentUser\?\.role, activeRole\)/);
+  assert.match(app, /\{canShowMunqidh &&\s*<ErrorBoundary[^]*?<Munqidh role=/);
+  assert.match(app, /<AICenter canShowMunqidh=\{canShowMunqidh\}/);
+  assert.equal((center.match(/canShowMunqidh && <button[^>]*onClick=\{openMunqidh\}/g) ?? []).length, 2);
 });

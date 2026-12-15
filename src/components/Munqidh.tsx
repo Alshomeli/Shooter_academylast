@@ -14,6 +14,11 @@ type Turn = {question:string; reply:string; persona:ManagementAIPersona};
 type Phase = 'ready'|'listening'|'waiting'|'speaking';
 
 export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
+ if (role !== 'manager') return null;
+ return <ManagerChat ar={ar} />;
+}
+
+function ManagerChat({ar}:{ar:boolean}) {
  const [open,setOpen]=useState(false);
  const [phase,setPhase]=useState<Phase>('ready');
  const [turns,setTurns]=useState<Turn[]>([]);
@@ -51,7 +56,6 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
  useEffect(()=>{const show=()=>setOpen(true);window.addEventListener('shooter:open-munqidh',show);return()=>window.removeEventListener('shooter:open-munqidh',show)},[]);
  useEffect(()=>{if(open)dialog.current?.showModal()},[open]);
  useEffect(()=>{if(open)end.current?.scrollIntoView({block:'nearest'})},[open,turns,phase]);
- if(!['manager','coach','accountant','receptionist'].includes(role))return null;
  function fail(reason?:string){
   stop();
   const messages:Record<string,[string,string]>={
@@ -122,7 +126,7 @@ export default function Munqidh({role,ar}:{role:string;ar:boolean}) {
   const id=++cycle.current;
   setPhase('waiting');setError('');setDraft(q);
   const previous=history.current[history.current.length - 1];
-  const {persona,prompt,localReply}=resolveMunqidhQuestion(role,q,previous?.persona);
+  const {persona,prompt,localReply}=resolveMunqidhQuestion('manager',q,previous?.persona);
   try{
    const data=localReply ? {reply:localReply} : await askManagementAI(persona,prompt,ar?'ar':'en',{research:false});
    if(id!==cycle.current)return;

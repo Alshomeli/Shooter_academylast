@@ -20,12 +20,14 @@ interface AICenterProps {
   attendance: Attendance[];
   evaluations: PlayerEvaluation[];
   activeRole: Role;
+  canShowMunqidh: boolean;
   onRefresh: () => Promise<void>;
   lang: Lang;
 }
 
-export function AICenter({ players, subscriptions, transactions, matches, trainings, evaluations, activeRole, lang, onRefresh }: AICenterProps) {
+export function AICenter({ players, subscriptions, transactions, matches, trainings, evaluations, activeRole, canShowMunqidh, lang, onRefresh }: AICenterProps) {
   const t = tr(lang);
+  const openMunqidh = () => window.dispatchEvent(new Event('shooter:open-munqidh'));
   const [documents, setDocuments] = useState<UploadedFile[]>([]);
   useEffect(() => {
     let active = true;
@@ -38,7 +40,7 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
   return (
     <div className="space-y-6" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <PageHeader title={t.aiCenter} subtitle="مساعد ذكي لتحليل بيانات الأكاديمية واتخاذ القرارات">
-        <button type="button" onClick={() => window.dispatchEvent(new Event('shooter:open-munqidh'))} className="rounded-xl bg-teal-700 px-4 py-2 text-white">{lang === 'ar' ? 'المنقذ الذكي' : 'Smart Munqidh'}</button>
+        {canShowMunqidh && <button type="button" onClick={openMunqidh} className="rounded-xl bg-teal-700 px-4 py-2 text-white">{lang === 'ar' ? 'المنقذ الذكي' : 'Smart Munqidh'}</button>}
       </PageHeader>
 
       <AIInsights players={players} subscriptions={subscriptions} transactions={transactions} matches={matches} trainings={trainings} documents={documents} evaluations={evaluations} currency={t.currency} />
@@ -47,9 +49,9 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
 
       <AIOperationsPanel activeRole={activeRole} lang={lang} subscriptions={subscriptions} players={players} evaluations={evaluations} trainings={trainings} matches={matches} onCompleted={onRefresh} />
 
-      <button type="button" onClick={() => window.dispatchEvent(new Event('shooter:open-munqidh'))} className="w-full rounded-xl bg-teal-700 p-4 text-white font-bold">
+      {canShowMunqidh && <button type="button" onClick={openMunqidh} className="w-full rounded-xl bg-teal-700 p-4 text-white font-bold">
         {lang === 'ar' ? 'افتح المنقذ الذكي للمحادثة' : 'Open Smart Munqidh chat'}
-      </button>
+      </button>}
     </div>
   );
 }
