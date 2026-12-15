@@ -1,45 +1,64 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
-import vm from "node:vm";
-
-const source = readFileSync(new URL("../supabase/functions/delete-player-file/index.ts", import.meta.url), "utf8");
-async function run(storageError, rowError) {
-  let handler, rowDeletes = 0, storageDeletes = 0;
-  const client = {
-    auth: { getUser: async () => ({ data: { user: { id: "manager-test" } } }) },
-    from(table) {
-      const q = {
-        select: () => q, eq: () => q,
-        maybeSingle: async () => ({ data: table === "staff" ? { id: "staff-test", role: "manager", status: "active" } : { id: "doc-test", player_id: "player-test", file_path: "player-test/test.pdf" } }),
-        delete: () => { rowDeletes++; return { eq: async () => ({ error: rowError }) }; }
-      };
-      return q;
-    },
-    storage: { from: () => ({ remove: async () => { storageDeletes++; return { error: storageError }; } }) }
+import { deletePlayerDocument, removeObjectIdempotently } from "../supabase/functions/delete-player-file/core.ts";
+const manager = { role: "manager", status: "active" };
+const row = { id: "doc-test", player_id: "player-test", file_path: "player-test/test.pdf" };
+function fixture(overrides = {}) {
+  const calls = [];
+  const deps = {
+    findDocument: async () => row,
+    findPromotedRegistrationLink: async () => null,
+    removeObject: async () => { calls.push("storage"); },
+    deleteMetadata: async () => { calls.push("metadata"); },
+    ...overrides
   };
-  const script = ts.transpileModule(source.replace(/^import .*;$/m, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-  vm.runInNewContext(script, { createClient: () => client, Deno: { env: { get: () => "mock-only" }, serve: fn => { handler = fn; } }, Request, Response, console });
-  const response = await handler(new Request("https://test.invalid", { method: "POST", headers: { Authorization: "Bearer mock" }, body: JSON.stringify({ documentId: "doc-test" }) }));
-  return { status: response.status, body: await response.json(), rowDeletes, storageDeletes };
+  return { calls, deps };
 }
-test("storage failure preserves document row and returns error", async () => {
-  const r = await run({ message: "simulated storage failure" }, null);
-  assert.equal(r.status, 502);
-  assert.equal(r.rowDeletes, 0);
-  assert.equal(r.storageDeletes, 1);
-  assert.notEqual(r.body.success, true);
+test("storage failure preserves metadata", async () => {
+  const {calls,deps}=fixture({removeObject:async()=>{throw Error("storage failure")}});
+  const result=await deletePlayerDocument(row.id,manager,deps);
+  assert.equal(result.status,502);
+  assert.deepEqual(calls,[]);
 });
-test("successful deletion removes both objects", async () => {
-  const r = await run(null, null);
-  assert.equal(r.status, 200);
-  assert.equal(r.rowDeletes, 1);
-  assert.equal(r.body.success, true);
+test("successful deletion uses storage before metadata", async () => {
+  const {calls,deps}=fixture();
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
+  assert.deepEqual(calls,["storage","metadata"]);
 });
-test("database failure after storage deletion never reports success", async () => {
-  const r = await run(null, { message: "simulated database failure" });
-  assert.equal(r.status, 500);
-  assert.equal(r.rowDeletes, 1);
-  assert.notEqual(r.body.success, true);
+test("metadata failure can be retried after confirmed object absence", async () => {
+  let exists=true, fail=true, deleted=false;
+  const {deps}=fixture({
+    removeObject:()=>removeObjectIdempotently(async()=>{if(!exists)throw {statusCode:404}; exists=false;},async()=>exists),
+    deleteMetadata:async()=>{if(fail)throw Error("database failure");deleted=true;}
+  });
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,500);
+  assert.equal(deleted,false);
+  fail=false;
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
+  assert.equal(deleted,true);
+});
+test("404 is not accepted if object still exists", async()=>{
+  await assert.rejects(()=>removeObjectIdempotently(async()=>{throw {statusCode:404}},async()=>true));
+});
+test("non-manager and inactive manager cannot delete",async()=>{
+  for(const staff of [null,{role:"coach",status:"active"},{role:"receptionist",status:"active"},{role:"manager",status:"inactive"}]){
+    const {calls,deps}=fixture();
+    assert.equal((await deletePlayerDocument(row.id,staff,deps)).status,403);
+    assert.deepEqual(calls,[]);
+  }
+});
+test("wrong player path is rejected",async()=>{
+  const {calls,deps}=fixture({findDocument:async()=>({...row,file_path:"other-player/test.pdf"})});
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,403);
+  assert.deepEqual(calls,[]);
+});
+test("promoted registration path requires matching application and child linkage",async()=>{
+  const a="11111111-1111-1111-1111-111111111111",c="22222222-2222-2222-2222-222222222222";
+  const promoted={...row,file_path:"applications/"+a+"/"+c+"/33333333-3333-3333-3333-333333333333.pdf"};
+  const link={applicationId:a,childId:c,approvedPlayerId:row.player_id,linkedChildId:c,linkedChildApplicationId:a,linkedChildApprovedPlayerId:row.player_id};
+  const {calls,deps}=fixture({findDocument:async()=>promoted,findPromotedRegistrationLink:async()=>({...link,linkedChildApprovedPlayerId:"wrong-player"})});
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,403);
+  assert.deepEqual(calls,[]);
+  deps.findPromotedRegistrationLink=async()=>link;
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
 });
