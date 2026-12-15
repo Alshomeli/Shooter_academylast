@@ -1,6 +1,5 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
-import { OFFICIAL_ORIGIN, officialRedirect } from './lib/official-site.ts';
 import { isPublicHome } from './lib/public-entry.ts';
 import { RootErrorBoundary } from './components/RootErrorBoundary.tsx';
 import { prefs } from './lib/preferences.ts';
@@ -28,7 +27,7 @@ if (!robots.parentNode) document.head.appendChild(robots);
 if (home && !legal && !oauthConsent) {
   const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]') ?? document.createElement('link');
   canonical.rel = 'canonical';
-  canonical.href = new URL('/', OFFICIAL_ORIGIN).toString();
+  canonical.href = new URL('/', window.location.origin).toString();
   if (!canonical.parentNode) document.head.appendChild(canonical);
 } else {
   // The same HTML template serves the member portal and legal pages.
@@ -53,18 +52,12 @@ if (legal) {
 const requestedLang = new URLSearchParams(window.location.search).get('lang');
 const initialLang = requestedLang === 'ar' || requestedLang === 'en' ? requestedLang : prefs.getLang();
 
-// Do not mount Supabase on the old origin or consume a sign-in callback twice.
-const destination = officialRedirect(window.location);
-if (destination) {
-  window.location.replace(destination);
-} else {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <RootErrorBoundary lang={initialLang}>
-        <Suspense fallback={<p role="status" dir={initialLang === 'ar' ? 'rtl' : 'ltr'} lang={initialLang} className="p-8 text-center">{initialLang === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</p>}>
-          {legal ? <LegalPage page={legalPath === '/privacy' ? 'privacy' : 'terms'}/> : oauthConsent ? <OAuthConsent /> : join ? <PublicJoin lang={initialLang} /> : home ? <AcademyHome /> : <App />}
-        </Suspense>
-      </RootErrorBoundary>
-    </StrictMode>
-  );
-}
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RootErrorBoundary lang={initialLang}>
+      <Suspense fallback={<p role="status" dir={initialLang === 'ar' ? 'rtl' : 'ltr'} lang={initialLang} className="p-8 text-center">{initialLang === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</p>}>
+        {legal ? <LegalPage page={legalPath === '/privacy' ? 'privacy' : 'terms'}/> : oauthConsent ? <OAuthConsent /> : join ? <PublicJoin lang={initialLang} /> : home ? <AcademyHome /> : <App />}
+      </Suspense>
+    </RootErrorBoundary>
+  </StrictMode>
+);
