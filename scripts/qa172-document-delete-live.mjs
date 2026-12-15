@@ -4,15 +4,22 @@ import {randomUUID} from 'node:crypto';
 const url='https://isqsnmtfdsmokbzvktkc.supabase.co';
 const key=process.env.SHOOTER_TEST_PUBLISHABLE_KEY;
 assert(key,'Missing test publishable key');
-async function login(n,role){
+const fixtures={
+  MANAGER:{email:'qa139-manager@example.invalid',id:'a724c0aa-a2ec-4b3f-91b9-509eb3252374'},
+  COACH:{email:'qa139-coach-a@example.invalid',id:'f51fd163-80b3-4eec-b06c-765413703c90'},
+};
+async function login(role){
   const password=process.env['SHOOTER_TEST_'+role+'_PASSWORD'];
   assert(password,'Missing '+role+' test password');
   const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
-  const {data,error}=await client.auth.signInWithPassword({email:'qa139-'+n+'@example.invalid',password});
-  assert(!error&&data.user?.id==='13900000-0000-4000-8000-00000000000'+n,'Unexpected '+role+' identity');
+  const {data,error}=await client.auth.signInWithPassword({email:fixtures[role].email,password});
+  assert(!error,`${role} authentication failed: HTTP ${error?.status ?? 'unknown'} — ${error?.code ?? 'unknown'}`);
+  assert(data.user?.id===fixtures[role].id,'Unexpected '+role+' fixture identity');
+  assert(data.session?.access_token,'Missing '+role+' session');
+  console.log('PASS '+role+' authentication and fixture identity');
   return {client,token:data.session.access_token};
 }
-const manager=await login(1,'MANAGER'),coach=await login(3,'COACH');
+const manager=await login('MANAGER'),coach=await login('COACH');
 const id=randomUUID(),player='qa139-p1',name='qa172-'+id+'.pdf',path=player+'/'+name;
 const bucket=manager.client.storage.from('player-documents');
 let uploaded=false,registered=false;
