@@ -1,0 +1,49 @@
+import {createClient} from '@supabase/supabase-js';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const url='https://isqsnmtfdsmokbzvktkc.supabase.co';
+const key=process.env.SHOOTER_TEST_PUBLISHABLE_KEY;
+assert(key,'Missing test publishable key');
+async function login(n,role){
+  const password=process.env['SHOOTER_TEST_'+role+'_PASSWORD'];
+  assert(password,'Missing '+role+' test password');
+  const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+  const {data,error}=await client.auth.signInWithPassword({email:'qa139-'+n+'@example.invalid',password});
+  assert(!error&&data.user?.id==='13900000-0000-4000-8000-00000000000'+n,'Unexpected '+role+' identity');
+  return {client,token:data.session.access_token};
+}
+const manager=await login(1,'MANAGER'),coach=await login(3,'COACH');
+const id=randomUUID(),player='qa139-p1',name='qa172-'+id+'.pdf',path=player+'/'+name;
+const bucket=manager.client.storage.from('player-documents');
+let uploaded=false,registered=false;
+async function remove(token){
+  const r=await fetch(url+'/functions/v1/delete-player-file',{method:'POST',redirect:'error',headers:{apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({documentId:id}),signal:AbortSignal.timeout(20000)});
+  return {status:r.status,body:await r.json()};
+}
+try{
+  const anon=await fetch(url+'/functions/v1/delete-player-file',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({documentId:id}),redirect:'error'});
+  assert.equal(anon.status,401);
+  console.log('PASS anonymous rejection');
+  const blob=new Blob(['%PDF-1.4\n% synthetic QA document\n%%EOF'],{type:'application/pdf'});
+  const up=await bucket.upload(path,blob,{upsert:false,contentType:'application/pdf'});
+  assert(!up.error,'Fixture upload failed');uploaded=true;
+  const row=await manager.client.from('player_documents').insert({id,player_id:player,file_name:name,file_path:path,file_type:'application/pdf',file_category:'document',file_size:blob.size});
+  assert(!row.error,'Fixture metadata insert failed');registered=true;
+  const denied=await remove(coach.token);assert.equal(denied.status,403);
+  const before=await manager.client.from('player_documents').select('id').eq('id',id).single();
+  assert(!before.error&&before.data.id===id,'Denied request changed metadata');
+  assert(!(await bucket.download(path)).error,'Denied request changed object');
+  console.log('PASS coach denial preserves file and row');
+  const ok=await remove(manager.token);assert.equal(ok.status,200);assert.equal(ok.body.success,true);
+  const after=await manager.client.from('player_documents').select('id').eq('id',id).maybeSingle();
+  assert(!after.error&&after.data===null,'Metadata not deleted');
+  const missing=await bucket.download(path);assert(missing.error,'Object still present');
+  const listing=await bucket.list(player,{search:name});
+  assert(!listing.error&&!listing.data.some(x=>x.name===name),'Object absence not confirmed');
+  registered=false;uploaded=false;
+  console.log('PASS manager deletes exact synthetic object and metadata');
+}finally{
+  if(registered){const r=await remove(manager.token);assert(r.status===200||r.status===404,'Fixture cleanup failed');}
+  else if(uploaded){const r=await bucket.remove([path]);assert(!r.error,'Fixture cleanup failed');}
+  await manager.client.auth.signOut();await coach.client.auth.signOut();
+}
