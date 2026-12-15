@@ -815,9 +815,11 @@ export default function App() {
         }`}>
           <div className="flex items-center gap-3">
             <button
+              aria-controls="sidebar"
+              aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
               aria-label={lang === 'ar' ? 'فتح القائمة' : 'Open menu'}
-              className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="lg:hidden shrink-0 p-2.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
             >
               <Menu className="h-6 w-6" />
             </button>
@@ -834,7 +836,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <PublicHomeLink lang={lang} darkMode={darkMode}/>
             <HeaderClock lang={lang} />
 
@@ -842,7 +844,8 @@ export default function App() {
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
                 aria-label={lang === 'ar' ? 'الإشعارات' : 'Notifications'}
-                className="relative p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                aria-expanded={showNotifications}
+                className="relative p-3 lg:p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 <Bell className="h-5 w-5 text-slate-500" />
                 {unreadCount > 0 && (

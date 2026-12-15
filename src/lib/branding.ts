@@ -10,6 +10,12 @@ export function academyLogoSource(value?: string): string {
   return DEFAULT_ACADEMY_LOGO;
 }
 
+// Share the small crest across navigation without changing custom logos or printed documents.
+export function navigationLogo(value?: string): string {
+  const source = academyLogoSource(value);
+  return source === DEFAULT_ACADEMY_LOGO ? '/shooter-header-logo.webp' : source;
+}
+
 export function handleAcademyLogoError(event: SyntheticEvent<HTMLImageElement>) {
   const image = event.currentTarget;
   // Do not retry forever if even the bundled fallback cannot load.

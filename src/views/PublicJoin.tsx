@@ -30,7 +30,7 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
       <div className="mx-auto max-w-3xl space-y-4">
         <nav className="flex flex-wrap items-center justify-between gap-4">
           <a href={page} className="flex min-h-11 items-center gap-2 font-bold">
-            <img src="/shooter-logo-transparent.png" width="36" height="40" alt="" />
+            <img src="/shooter-header-logo.webp" className="object-contain" width="36" height="40" alt="" />
             {t('أكاديمية شوتر', 'Shooter Academy')}
           </a>
           <a href={ar ? '/?view=join&lang=en' : '/?view=join&lang=ar'} lang={ar ? 'en' : 'ar'} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-bold">{ar ? 'English' : 'العربية'}</a>
