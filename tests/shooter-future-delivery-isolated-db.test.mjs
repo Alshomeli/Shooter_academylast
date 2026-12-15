@@ -39,7 +39,7 @@ test('only opt-in events for eligible private recipients can be claimed and fini
     insert into public.telegram_user_links values(33,'u',true,'parent');
     insert into internal.subscription_telegram_reminders(subscription_id,chat_id,recipient_role) values('sub',33,'parent');
   `);
-  await db.exec(read('scripts/staged/telegram-future-only.sql'));
+  await db.exec(read('supabase/migrations/20261215013000_telegram_future_queue.sql'));
   async function call(op='claim',id=null,role='service_role',digest='fixture'){
     await db.exec('set role '+role);
     try{return (await db.query('select public.shooter_delivery_v2($1,$2,$3) data',[digest,op,id])).rows[0].data}
@@ -83,9 +83,9 @@ test('only opt-in events for eligible private recipients can be claimed and fini
  }finally{await db.close()}
 });
 
-test('disabled by default and only acknowledges the expected private chat', async()=>{
- let handler,enabled=false,receipt='99',calls=[];
- const deno={env:{get:k=>k==='SHOOTER_FUTURE_DELIVERY'?(enabled?'enabled':undefined):'fixture'},serve:f=>handler=f};
+test('independent signed dispatch only acknowledges the expected private chat', async()=>{
+ let handler,receipt='99',calls=[];
+ const deno={env:{get:()=> 'fixture'},serve:f=>handler=f};
  const mock=async(url,opts)=>{
   const body=JSON.parse(opts.body);
   if(url.endsWith('/shooter_alerts_v1'))return Response.json({skip:true});
@@ -101,10 +101,12 @@ test('disabled by default and only acknowledges the expected private chat', asyn
  };
  const src=read('supabase/functions/telegram-reply/index.ts').replace(/^import .*;\n/gm,'');
  Function('Deno','fetch',stripTypeScriptTypes(src))(deno,mock);
- const request=()=>handler(new Request('https://fixture',{method:'POST',headers:{'X-Shooter-Dispatch-Secret':'mock'},body:JSON.stringify({action:'flush_registration_notifications'})}));
- assert.equal((await request()).status,200);assert.deepEqual(calls,[]);
- enabled=true;
+ const request=(action='flush_future_notifications',signed=true)=>handler(new Request('https://fixture',{
+  method:'POST',headers:signed?{'X-Shooter-Dispatch-Secret':'mock'}:{},body:JSON.stringify({action})}));
+ assert.equal((await request('flush_registration_notifications')).status,200);
+ assert.equal((await request('flush_future_notifications',false)).status,401);
+ assert.deepEqual(calls,[]);
  assert.equal((await request()).status,503);assert.deepEqual(calls,['claim','send','failed']);
  calls=[];receipt='42';
- assert.equal((await request()).status,200);assert.deepEqual(calls,['claim','send','sent']);
+ assert.equal((await request()).status,204);assert.deepEqual(calls,['claim','send','sent']);
 });

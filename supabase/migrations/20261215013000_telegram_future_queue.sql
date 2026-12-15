@@ -1,4 +1,4 @@
--- Staging only. No scheduling or activation here. Rows created before opt-in
+-- Installation is inert until a separate, environment-specific activation.
 -- remain ineligible even after a subsequent change to the column defaults.
 alter table internal.telegram_login_outbox
  add column delivery_opt_in boolean not null default false,
