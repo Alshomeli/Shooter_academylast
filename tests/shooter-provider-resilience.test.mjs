@@ -29,6 +29,18 @@ test('Gemini 400, 429 and 504 use authorized local totals without sending anothe
   assert.match(data.reply,/Currently due for active players: 1, BHD 23/);
  }
  assert.equal(calls,3);
+ const attempts=[];
+ const unavailable=async(url)=>{
+   attempts.push(url);
+   if(attempts.length===1)return Response.json({error:{message:'model is no longer available'}},{status:400});
+   return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'ok'}]}}]});
+ };
+ Function('Deno','fetch','createClient',compiled('ai-management-assistant'))(deno,unavailable,createClient);
+ const alternate=await (await ask('Assess the revenue trend')).json();
+ assert.equal(alternate.provider,'gemini');
+ assert.equal(alternate.model,'gemini-3.5-flash-lite');
+ assert.equal(attempts.length,2);
+ assert.notEqual(attempts[0],attempts[1]);
  role='coach';
  assert.equal((await ask('amount due today')).status,403);
 });
