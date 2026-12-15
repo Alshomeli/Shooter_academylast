@@ -1,3 +1,4 @@
+import { OFFICIAL_ORIGIN } from '@/lib/official-site';
 import { prefs } from '@/lib/preferences';
 import { AcademyGallery } from '@/components/AcademyGallery';
 import { DeferredAcademyMap } from '@/components/DeferredAcademyMap';
@@ -157,13 +158,13 @@ export default function AcademyHome() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     // Give each language its own canonical URL and discoverable alternate.
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = new URL(lang === 'en' ? '/?lang=en' : '/', window.location.origin).toString();
+    if (canonical) canonical.href = new URL(lang === 'en' ? '/?lang=en' : '/', OFFICIAL_ORIGIN).toString();
     for (const [code, path] of [['ar', '/'], ['en', '/?lang=en'], ['x-default', '/']] as const) {
       const alternate = document.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang="${code}"]`)
         ?? document.createElement('link');
       alternate.rel = 'alternate';
       alternate.hreflang = code;
-      alternate.href = new URL(path, window.location.origin).toString();
+      alternate.href = new URL(path, OFFICIAL_ORIGIN).toString();
       if (!alternate.parentNode) document.head.appendChild(alternate);
     }
     document.title = lang === 'en' ? 'Shooter Football Academy | Bahrain' : 'أكاديمية شوتر لكرة القدم | Shooter Academy';
@@ -172,7 +173,7 @@ export default function AcademyHome() {
       : 'أكاديمية شوتر لكرة القدم في البحرين. تطوير مهارات اللاعبين واللياقة البدنية وروح الفريق. اكتشف برامجنا وتابع أخبار الأكاديمية.';
     document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute('content', summary);
     // Keep share previews and language metadata aligned with the selected public URL.
-    const shareUrl = new URL(lang === 'en' ? '/?lang=en' : '/', window.location.origin).toString();
+    const shareUrl = new URL(lang === 'en' ? '/?lang=en' : '/', OFFICIAL_ORIGIN).toString();
     for (const [selector, value] of [
       ['meta[property="og:url"]', shareUrl],
       ['meta[property="og:title"]', document.title],
