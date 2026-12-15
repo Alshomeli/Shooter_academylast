@@ -25,6 +25,8 @@ jobs:
       - name: Test synthetic document only
         env:
           SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          SHOOTER_TEST_MANAGER_TOKEN: ${{ secrets.SHOOTER_TEST_MANAGER_TOKEN }}
+          SHOOTER_TEST_COACH_TOKEN: ${{ secrets.SHOOTER_TEST_COACH_TOKEN }}
           SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
           SHOOTER_TEST_COACH_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
         run: node scripts/qa172-document-delete-live.mjs

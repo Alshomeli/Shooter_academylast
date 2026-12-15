@@ -9,10 +9,25 @@ const fixtures={
   COACH:{email:'qa139-coach-a@example.invalid',id:'f51fd163-80b3-4eec-b06c-765413703c90'},
 };
 async function login(role){
+  const token=process.env['SHOOTER_TEST_'+role+'_TOKEN'];
+  if(token){
+    const payload=JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString());
+    assert(payload.sub===fixtures[role].id,'Unexpected '+role+' fixture identity');
+    assert(payload.iss===url+'/auth/v1','Unexpected '+role+' fixture issuer');
+    assert(payload.exp>Date.now()/1000,'Expired '+role+' test session');
+    const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+    const {data,error}=await client.auth.setSession({access_token:token,refresh_token:''});
+    assert(!error&&data.session?.access_token,'Invalid '+role+' test session');
+    console.log('PASS '+role+' test session and fixture identity');
+    return {client,token};
+  }
   const password=process.env['SHOOTER_TEST_'+role+'_PASSWORD'];
   assert(password,'Missing '+role+' test password');
   const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.signInWithPassword({email:fixtures[role].email,password});
+  if(error?.code==='invalid_credentials'){
+    throw new Error(`${role} authentication failed for ${fixtures[role].email}: HTTP ${error.status ?? 'unknown'} — invalid_credentials. Verify the GitHub Actions secret SHOOTER_TEST_${role}_PASSWORD is the current password for this fixture account.`);
+  }
   assert(!error,`${role} authentication failed: HTTP ${error?.status ?? 'unknown'} — ${error?.code ?? 'unknown'}`);
   assert(data.user?.id===fixtures[role].id,'Unexpected '+role+' fixture identity');
   assert(data.session?.access_token,'Missing '+role+' session');
