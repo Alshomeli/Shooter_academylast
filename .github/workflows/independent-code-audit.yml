@@ -1,0 +1,63 @@
+name: Independent code audit
+on:
+  push:
+    branches: ['audit/full-code-review-20261215']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Collect audit reports
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/shooter-audit"
+          out="$RUNNER_TEMP/shooter-audit"
+          run_check() {
+            label="$1"
+            shift
+            set +e
+            "$@" > "$out/$label.json" 2> "$out/$label.stderr"
+            status=$?
+            set -e
+            printf '%s: %s\n' "$label" "$status" >> "$out/status.txt"
+          }
+          run_check dependencies npm audit --json
+          run_check production-dependencies npm audit --omit=dev --json
+          run_check unused npx --yes knip@5.63.0 --reporter json --no-progress
+          run_check duplication npx --yes jscpd@4.0.5 src supabase/functions scripts --reporters json --output "$out/duplication" --min-lines 10 --min-tokens 70
+      - name: Scan Git history for secrets (redacted)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/shooter-audit"
+          set +e
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 git /repo --redact=100 --no-banner > "$RUNNER_TEMP/shooter-audit/secrets.txt" 2>&1
+          status=$?
+          printf 'secrets: %s\n' "$status" >> "$RUNNER_TEMP/shooter-audit/status.txt"
+          exit 0
+      - name: Summarize scan exit statuses
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/shooter-audit/status.txt"; then
+            cat "$RUNNER_TEMP/shooter-audit/status.txt" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Audit did not reach scanner execution." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shooter-code-audit
+          path: ${{ runner.temp }}/shooter-audit/
+          retention-days: 7
+          if-no-files-found: error
