@@ -1,3 +1,4 @@
+import { MANAGER_MFA_ENABLED } from '@/lib/manager-mfa-policy';
 import { useState, type FormEvent } from 'react';
 import {
   Settings as SettingsIcon, Save, Building2, Phone, Mail, MapPin,
@@ -75,7 +76,7 @@ export function SettingsView({ enrolled, settings, onSettingsChange, activeRole,
         subtitle={isAr ? 'تهيئة الإعدادات العامة للأكاديمية والرسوم المعتمدة' : 'Configure general academy settings and approved fees'}
       />
 
-      <ManagerEnrollment enrolled={enrolled} lang={lang} />
+      {MANAGER_MFA_ENABLED && <ManagerEnrollment enrolled={enrolled} lang={lang} />}
       {saveError && <p role="alert" className="text-red-600">{saveError}</p>}
       {/* Form card */}
       <form

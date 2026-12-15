@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
-const bundle = await build({
+const bundleStore = (simulateEnabled = false) => build({
   entryPoints: ['src/lib/store.ts'], bundle: true, write: false, tsconfig: 'tsconfig.app.json', platform: 'node', format: 'esm',
   plugins: [{ name: 'mock-auth', setup(b) {
+    if (simulateEnabled) {
+      b.onResolve({ filter: /^@\/lib\/manager-mfa-policy$/ }, () => ({ path: 'enabled', namespace: 'policy' }));
+      b.onLoad({ filter: /.*/, namespace: 'policy' }, () => ({ contents: 'export const MANAGER_MFA_ENABLED = true;' }));
+    }
     b.onResolve({ filter: /^@\/lib\/supabase$/ }, () => ({ path: 'mock', namespace: 'mock' }));
     b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export const supabase = globalThis.__routingSupabase;', loader: 'js' }));
   } }],
@@ -24,7 +28,8 @@ globalThis.__routingSupabase = {
     return chain;
   },
 };
-const { db } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const importStore = bundle => import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const { db } = await importStore(await bundleStore());
 function reset(search = '') { rows = {}; metadata = {}; updates = []; queries = []; window.location.search = search; }
 test('Google staff applicant retains intent with no staff permissions', async () => {
   reset('?view=staff-registration');
@@ -60,7 +65,20 @@ test('unidentified user sees choice instead of parent portal', async () => {
   assert.equal(updates.length, 0);
 });
 
-test('manager gate tracks verified factors, assurance and the authenticated account', async () => {
+test('paused manager verification skips assurance checks and leaves factors intact', async () => {
+  reset();
+  rows.staff = { id: 's1', role: 'manager', status: 'active' };
+  factors = [{ id: 'active', status: 'verified', factor_type: 'totp' }];
+  level = null;
+  const manager = await db.getCurrentUser();
+  assert.equal(manager.role, 'manager');
+  assert.equal(manager.managerMfa, undefined);
+  assert.deepEqual(factors, [{ id: 'active', status: 'verified', factor_type: 'totp' }]);
+  assert.deepEqual(updates, []);
+});
+
+test('when enabled, manager gate tracks verified factors, assurance and the authenticated account', async () => {
+  const { db } = await importStore(await bundleStore(true));
   reset();
   rows.staff = { id: 's1', role: 'manager', status: 'active' };
   sessionId = 'self';

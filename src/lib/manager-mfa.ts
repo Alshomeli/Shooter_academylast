@@ -1,8 +1,10 @@
+import { MANAGER_MFA_ENABLED } from '@/lib/manager-mfa-policy';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
 // Use factors from getUser(), never profile metadata or an on-device preference.
 export async function managerMfa(user: User) {
+  if (!MANAGER_MFA_ENABLED) return undefined;
   const verified = (user.factors ?? []).filter(f => f.status === 'verified');
   if (!verified.length) return undefined;
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
