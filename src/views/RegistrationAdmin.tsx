@@ -378,6 +378,22 @@ function AppDetail({
 
   const inputCls = 'w-full bg-slate-50 dark:bg-slate-800 text-sm py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/50 text-slate-800 dark:text-white';
 
+  const feeActionError = (error: unknown): string => {
+    const e = error && typeof error === 'object' ? error as { message?: unknown; code?: unknown } : null;
+    const message = typeof e?.message === 'string' ? e.message : typeof error === 'string' ? error : '';
+    if (message.includes('PARENT_EMAIL_IDENTITY_CONFLICT') || message.includes('PARENT_AUTH_IDENTITY_CONFLICT') ||
+        message.includes('PARENT_IDENTITY_CONFLICT') || message.includes('Existing parent CPR is linked') ||
+        (e?.code === '23505' && message.includes('uq_parents_email_lower'))) {
+      return isAr ? 'توجد بيانات ولي أمر متعارضة مع سجل سابق. تحقق من الرقم الشخصي والبريد وحساب الدخول قبل الاعتماد.' :
+        'Parent identity conflicts with an existing record. Verify CPR, email and login before approving.';
+    }
+    if (e?.code === '23505') return isAr ? 'يوجد سجل مكرر. راجع البيانات قبل الاعتماد.' : 'A duplicate record exists. Review the data before approval.';
+    if (message.includes('Exemption reason required')) return isAr ? 'سبب الإعفاء مطلوب.' : 'An exemption reason is required.';
+    if (message.includes('An overlapping subscription already exists')) return isAr ? 'يوجد اشتراك متداخل بالفعل.' : 'An overlapping subscription already exists.';
+    if (e?.code === '42501') return isAr ? 'لا تملك صلاحية تنفيذ الإجراء.' : 'You are not authorized to perform this action.';
+    return error instanceof Error ? error.message : (isAr ? 'تعذر إكمال الإجراء. راجع البيانات وحاول مرة أخرى.' : 'Unable to complete the action. Review the data and try again.');
+  };
+
   const [monthlyFees, setMonthlyFees] = useState<Record<string, number>>({});
   const [feeError, setFeeError] = useState('');
   const [savingFee, setSavingFee] = useState<string | null>(null);
@@ -388,7 +404,7 @@ function AppDetail({
     setFeeError(''); setFeeNotice('');
     readChildFeeOverrides(app.children.map(child => child.id))
       .then(fees => { if (alive) setMonthlyFees(fees); })
-      .catch(error => { if (alive) setFeeError(error instanceof Error ? error.message : String(error)); });
+      .catch(error => { if (alive) setFeeError(feeActionError(error)); });
     return () => { alive = false; };
   }, [app.id, app.children]);
   const saveFee = async (childId: string) => {
@@ -396,7 +412,7 @@ function AppDetail({
     try {
       await saveManagerChildFee(childId, monthlyFees[childId] ?? BASE_MONTHLY_FEE_BHD);
       setFeeNotice(isAr ? 'تم حفظ الرسوم لهذا اللاعب.' : 'Player monthly fee saved.');
-    } catch (error) { setFeeError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setFeeError(feeActionError(error)); }
     finally { setSavingFee(null); }
   };
 
@@ -414,7 +430,7 @@ function AppDetail({
       if (error) throw error;
       setFeeNotice(fee === 0 ? (isAr ? 'تم إصدار الإعفاء وتفعيل اللاعب.' : 'Exemption issued and player activated.') : (isAr ? 'تم إصدار طلب الدفع وإشعار ولي الأمر.' : 'Payment request issued and parent notified.'));
       await onRefresh();
-    } catch (error) { setFeeError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setFeeError(feeActionError(error)); }
     finally { setSavingFee(null); }
   };
 
@@ -439,7 +455,7 @@ function AppDetail({
       if (error) throw error;
       setFeeNotice(isAr ? 'تم اعتماد التسجيل وإصدار اشتراك لكل لاعب، بما فيهم المعفون.' : 'Registration approved and subscriptions issued for all children, including exemptions.');
       await onRefresh();
-    } catch (error) { setFeeError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setFeeError(feeActionError(error)); }
     finally { setSavingFee(null); }
   };
 
