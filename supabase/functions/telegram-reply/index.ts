@@ -1125,12 +1125,14 @@ Deno.serve(async (req) => {
 
   if (payload.action === 'voice_health')return voiceHealth(dispatchSecretHeader);
   if (payload.action === "flush_registration_notifications") {
-    if (Deno.env.get('SHOOTER_FUTURE_DELIVERY') !== 'enabled') return deliverPending(dispatchSecretHeader);
-    const [existing,ok]=await Promise.all([
-      deliverPending(dispatchSecretHeader),
-      deliverFuture(dispatchSecretHeader).catch(()=>false)
-    ]);
-    return existing.ok&&!ok ? new Response(null,{status:503}) : existing;
+    return deliverPending(dispatchSecretHeader);
+  }
+  // The dedicated dispatcher must prove the same secret inside the service-only
+  // claim RPC. A webhook or a registration run cannot opt a historical row in.
+  if (payload.action === 'flush_future_notifications') {
+    if (!dispatchSecretHeader || dispatchSecretHeader.length>512) return new Response(null,{status:401});
+    const ok=await deliverFuture(dispatchSecretHeader).catch(()=>false);
+    return new Response(null,{status:ok?204:503});
   }
 
   if (!fromTelegram) return new Response("unauthorized", {status:401});
