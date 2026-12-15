@@ -1,0 +1,64 @@
+name: Isolated dependency remediation candidate
+on:
+  push:
+    branches: ['fix/dev-dependency-audit-20261215']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Generate conservative dependency update
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/dependency-review"
+          mkdir -p "$out"
+          set +e
+          npm audit --json > "$out/before.json"
+          npm audit fix --package-lock-only --ignore-scripts --json > "$out/fix.json"
+          printf 'audit-fix: %s\n' "$?" >> "$out/status.txt"
+          set -e
+          git diff -- package.json package-lock.json > "$out/candidate.patch"
+          cp package.json package-lock.json "$out/"
+          git diff --check
+      - name: Install candidate without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Audit candidate and test for regressions
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/dependency-review"
+          check() {
+            label="$1"
+            shift
+            set +e
+            "$@" > "$out/$label.txt" 2>&1
+            result=$?
+            set -e
+            printf '%s: %s\n' "$label" "$result" >> "$out/status.txt"
+          }
+          check full-audit npm audit --audit-level=moderate --json
+          check production-audit npm audit --omit=dev --audit-level=moderate --json
+          check lint npm run lint
+          check typecheck npm run typecheck
+          check test npm test
+          check isolated npm run test:isolated
+          check build npm run build
+          cat "$out/status.txt" >> "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '^(full-audit|production-audit|lint|typecheck|test|isolated|build): [1-9]' "$out/status.txt"; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shooter-dependency-candidate
+          path: ${{ runner.temp }}/dependency-review/
+          retention-days: 7
+          if-no-files-found: error
