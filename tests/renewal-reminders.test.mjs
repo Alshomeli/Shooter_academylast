@@ -30,3 +30,17 @@ test('today expiry generates a reminder and local WhatsApp numbers gain Bahrain 
  assert.equal(normalizeWhatsAppPhone('+44 7700 900123'),'447700900123');
  assert.equal(normalizeWhatsAppPhone('bad'),'');
 });
+
+test('inactive and future periods do not trigger collection or inflate amounts due', () => {
+  const rows = ['inactive','active','future'].map(playerId => ({
+    ...paid,id:playerId,playerId,status:'unpaid',startDate:playerId==='future'?'2099-01-01':'2020-01-01',
+    endDate:playerId==='future'?'2099-01-31':'2020-01-31'
+  }));
+  const players=rows.map(({playerId:id})=>({id,status:id==='inactive'?'inactive':'active'}));
+  const stats=reminderStats(rows,players,[]);
+  assert.equal(stats.totalUnpaid,1);
+  assert.equal(stats.totalUnpaidAmount,35);
+  assert.deepEqual(stats.reminders.map(r=>r.subscription.id),['active']);
+  assert.equal(generateReminderNotifications(rows,players,[]).length,1);
+  assert.ok(rows.every(s=>s.status==='unpaid'));
+});

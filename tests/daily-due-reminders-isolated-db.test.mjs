@@ -147,3 +147,28 @@ test('scheduled renewals issue once and pace parent reminders across Bahrain dat
   assert.equal(existing,id);
  }finally{await db.close();}
 });
+
+test('active due alerts preserve accounting and exclude future, archived and inactive players',async()=>{
+ const db=await setup();
+ try {
+  await db.exec(`
+   alter table players add column status text default 'active';
+   insert into players values('off','pa','Inactive',null,'inactive');
+   insert into subscriptions values('sleeping','off','unpaid',90,current_date-1);
+   create table staff_documents(document_type text,expiry_date date);
+   select set_config('test.user','22222222-2222-4222-8222-222222222222',false);
+  `);
+  const change=await readFile(new URL('../supabase/migrations/20261215011500_active_due_alerts.sql',import.meta.url),'utf8');
+  await db.exec(change);
+  await db.exec(change);
+  const summary=async()=> (await db.query('select internal.management_alert_summary_impl() as data')).rows[0].data;
+  const before=await summary();
+  assert.equal(before.unpaidSubscriptions,1);
+  assert.equal(before.dueAmount,25);
+  await db.exec('select internal.queue_daily_subscription_reminders(); select internal.queue_daily_subscription_reminders()');
+  assert.deepEqual((await db.query('select subscription_id from internal.subscription_reminder_days')).rows,[{subscription_id:'due'}]);
+  await db.exec("update players set status='inactive' where id='p'");
+  assert.equal((await summary()).dueAmount,0);
+  assert.equal((await db.query("select count(*)::int n from subscriptions where id='sleeping' and status='unpaid' and amount=90")).rows[0].n,1);
+ } finally {await db.close()}
+});
