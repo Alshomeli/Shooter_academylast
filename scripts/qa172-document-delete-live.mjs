@@ -59,9 +59,23 @@ try{
   const ok=await remove(manager.token);assert.equal(ok.status,200);assert.equal(ok.body.success,true);
   const after=await manager.client.from('player_documents').select('id').eq('id',id).maybeSingle();
   assert(!after.error&&after.data===null,'Metadata not deleted');
-  const missing=await bucket.download(path);assert(missing.error,'Object still present');
   const listing=await bucket.list(player,{search:name});
   assert(!listing.error&&!listing.data.some(x=>x.name===name),'Object absence not confirmed');
+  // CDN invalidation may lag the authoritative storage listing by up to 60s.
+  const deadline=Date.now()+75000;
+  let missing;
+  do {
+    missing=await bucket.download(path);
+    if(missing.error){
+      const error=missing.error;
+      assert([error.statusCode,error.status,error.code].some(v=>String(v)==='404') || /^(object |file )?not found$/i.test(error.message||''),
+        'Download failed for a reason other than object absence');
+      break;
+    }
+    if(Date.now()>=deadline) break;
+    await new Promise(resolve=>setTimeout(resolve,5000));
+  } while(true);
+  assert(missing.error,'Object still downloadable after CDN invalidation window');
   registered=false;uploaded=false;
   console.log('PASS manager deletes exact synthetic object and metadata');
 }finally{
