@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { deletePlayerDocument, removeObjectIdempotently, type ActiveStaff } from "./core.ts";
 
 const ALLOWED_ORIGINS = new Set([
   "https://shooter.academy",
@@ -16,191 +17,119 @@ const corsHeadersFor = (origin: string | null) => ({
   "Vary": "Origin",
 });
 
-interface DeleteRequest {
-  documentId?: string;
+function json(body: unknown, status: number, origin: string | null): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeadersFor(origin), "Content-Type": "application/json" },
+  });
 }
 
-interface StaffMember {
-  id: string;
-  role: string;
-  status: string;
-}
-
-/** Verify the caller's JWT and return their user id, or null. */
-async function getCallerUserId(req: Request): Promise<string | null> {
+async function getCallerId(req: Request): Promise<string | null> {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return null;
-  const token = authHeader.slice(7);
-
-  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
-  const client = createClient(supabaseUrl, anonKey, {
+  const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-
-  const { data: userData, error } = await client.auth.getUser(token);
-  if (error || !userData.user) return null;
-  return userData.user.id;
+  const { data, error } = await client.auth.getUser(authHeader.slice(7));
+  if (error || !data.user) return null;
+  return data.user.id;
 }
 
-/** Resolve the caller to an active staff member by user id, or null. */
-async function getActiveStaffMember(
-  admin: ReturnType<typeof createClient>,
-  userId: string,
-): Promise<StaffMember | null> {
-  const { data } = await admin
+async function getActiveStaff(admin: ReturnType<typeof createClient>, userId: string): Promise<ActiveStaff | null> {
+  const { data, error } = await admin
     .from("staff")
-    .select("id,role,status")
+    .select("role,status")
     .eq("user_id", userId)
     .maybeSingle();
-  if (!data || data.status !== "active") return null;
-  if (!["manager", "coach", "receptionist"].includes(data.role)) return null;
-  return data as StaffMember;
+  if (error) throw error;
+  if (!data) return null;
+  return { role: data.role as string, status: data.status as string };
 }
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin");
-  const corsHeaders = corsHeadersFor(origin);
+  if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeadersFor(origin) });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405, origin);
 
-  if (req.method === "OPTIONS") {
-    return new Response(null, { status: 200, headers: corsHeaders });
-  }
+  const userId = await getCallerId(req);
+  if (!userId) return json({ error: "Authentication required" }, 401, origin);
 
-  if (req.method !== "POST") {
-    return new Response(
-      JSON.stringify({ error: "Method not allowed" }),
-      { status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
-  }
-
+  let payload: { documentId?: unknown };
   try {
-    // ── Authenticate ──
-    const callerUserId = await getCallerUserId(req);
-    if (!callerUserId) {
-      return new Response(
-        JSON.stringify({ error: "Authentication required" }),
-        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const admin = createClient(supabaseUrl, serviceKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    // ── Authorize: only active academy staff can delete files ──
-    const staff = await getActiveStaffMember(admin, callerUserId);
-    if (!staff) {
-      console.warn(`[delete-player-file] denied for user ${callerUserId} — not an active staff member`);
-      return new Response(
-        JSON.stringify({ error: "Access denied" }),
-        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    const { documentId } = (await req.json()) as DeleteRequest;
-    if (!documentId || typeof documentId !== "string") {
-      return new Response(
-        JSON.stringify({ error: "documentId is required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    // 1. Fetch the row (service role bypasses RLS).
-    const { data: row, error: fetchErr } = await admin
-      .from("player_documents")
-      .select("id, file_path, player_id")
-      .eq("id", documentId)
-      .maybeSingle();
-
-    if (fetchErr) {
-      console.error("[delete-player-file] db lookup error:", fetchErr.message);
-      return new Response(
-        JSON.stringify({ error: "Database lookup failed" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-    if (!row) {
-      return new Response(
-        JSON.stringify({ error: "Document not found" }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    // 2. Coaches may only delete documents of players on their own team.
-    if (staff.role === "coach") {
-      const { data: player } = await admin
-        .from("players")
-        .select("team_id")
-        .eq("id", row.player_id)
-        .maybeSingle();
-      const teamId = player?.team_id;
-      if (!teamId) {
-        return new Response(
-          JSON.stringify({ error: "Access denied" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        );
-      }
-      const { data: team } = await admin
-        .from("teams")
-        .select("id")
-        .eq("id", teamId)
-        .eq("coach_id", staff.id)
-        .maybeSingle();
-      if (!team) {
-        return new Response(
-          JSON.stringify({ error: "Access denied" }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        );
-      }
-    }
-
-    // 3. Defense-in-depth: the file_path must belong to its player and
-    //    must not contain path traversal segments.
-    const expectedPrefix = `${row.player_id}/`;
-    if (!row.file_path.startsWith(expectedPrefix) || row.file_path.includes("..")) {
-      return new Response(
-        JSON.stringify({ error: "Path does not match player" }),
-        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    // 4. Delete the storage object.
-    const { error: storageErr } = await admin
-      .storage
-      .from("player-documents")
-      .remove([row.file_path]);
-
-    if (storageErr) {
-      console.error("[delete-player-file] storage delete error:", storageErr.message);
-    }
-
-    // 5. Delete the database row.
-    const { error: rowErr } = await admin
-      .from("player_documents")
-      .delete()
-      .eq("id", documentId);
-
-    if (rowErr) {
-      return new Response(
-        JSON.stringify({ error: "Failed to delete document record" }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-      );
-    }
-
-    console.log(`[delete-player-file] ok for user ${callerUserId} — doc ${documentId}`);
-
-    return new Response(
-      JSON.stringify({ success: true }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Unexpected error";
-    console.error(`[delete-player-file] ${message}`);
-    return new Response(
-      JSON.stringify({ error: "Failed to delete file" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
-    );
+    payload = await req.json();
+  } catch {
+    return json({ error: "Invalid JSON body" }, 400, origin);
   }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  let staff: ActiveStaff | null;
+  try {
+    staff = await getActiveStaff(admin, userId);
+  } catch (error) {
+    console.error("[delete-player-file] staff lookup failed", error instanceof Error ? error.message : "unknown error");
+    return json({ error: "Authorization check failed" }, 500, origin);
+  }
+
+  const result = await deletePlayerDocument(payload?.documentId, staff, {
+    findDocument: async (documentId) => {
+      const { data, error } = await admin
+        .from("player_documents")
+        .select("id,file_path,player_id")
+        .eq("id", documentId)
+        .maybeSingle();
+      if (error) throw error;
+      return data as { id: string; file_path: string; player_id: string | null } | null;
+    },
+    findPromotedRegistrationLink: async (filePath, playerId) => {
+      const { data: source, error: sourceError } = await admin
+        .from("registration_documents")
+        .select("application_id,child_id,approved_player_id")
+        .eq("storage_path", filePath)
+        .eq("approved_player_id", playerId)
+        .maybeSingle();
+      if (sourceError) throw sourceError;
+      if (!source?.child_id) return null;
+
+      const { data: child, error: childError } = await admin
+        .from("registration_children")
+        .select("id,application_id,approved_player_id")
+        .eq("id", source.child_id)
+        .maybeSingle();
+      if (childError) throw childError;
+      if (!child) return null;
+
+      return {
+        applicationId: source.application_id as string,
+        childId: source.child_id as string,
+        approvedPlayerId: source.approved_player_id as string | null,
+        linkedChildId: child.id as string,
+        linkedChildApplicationId: child.application_id as string,
+        linkedChildApprovedPlayerId: child.approved_player_id as string | null,
+      };
+    },
+    removeObject: async (path) => {
+      const bucket = admin.storage.from("player-documents");
+      await removeObjectIdempotently(async () => {
+        const { error } = await bucket.remove([path]);
+        if (error) throw error;
+      }, async () => {
+        const { data, error } = await bucket.download(path);
+        if (error) {
+          if (String((error as { statusCode?: unknown }).statusCode) === "404") return false;
+          throw error;
+        }
+        return !!data;
+      });
+    },
+    deleteMetadata: async (documentId) => {
+      const { error } = await admin.from("player_documents").delete().eq("id", documentId);
+      if (error) throw error;
+    },
+  });
+  return json(result.body, result.status, origin);
 });

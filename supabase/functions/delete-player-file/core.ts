@@ -1,0 +1,161 @@
+export interface ActiveStaff {
+  role: string;
+  status: string;
+}
+
+export interface PlayerDocument {
+  id: string;
+  file_path: string;
+  player_id: string | null;
+}
+
+/** Registration-side rows that prove a promoted file belongs to this player. */
+export interface PromotedRegistrationLink {
+  applicationId: string;
+  childId: string | null;
+  approvedPlayerId: string | null;
+  linkedChildId: string;
+  linkedChildApplicationId: string;
+  linkedChildApprovedPlayerId: string | null;
+}
+
+export interface DeleteDependencies {
+  findDocument: (documentId: string) => Promise<PlayerDocument | null>;
+  findPromotedRegistrationLink: (
+    filePath: string,
+    playerId: string,
+  ) => Promise<PromotedRegistrationLink | null>;
+  removeObject: (path: string) => Promise<void>;
+  deleteMetadata: (documentId: string) => Promise<void>;
+}
+
+export interface DeleteResult {
+  status: number;
+  body: { success: true } | { error: string };
+}
+
+function isNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const fields = error as { statusCode?: unknown; status?: unknown; code?: unknown };
+  return [fields.statusCode, fields.status, fields.code].some((value) => String(value) === '404');
+}
+
+/** Treat a 404 from remove as success only after an exact-path probe confirms absence. */
+export async function removeObjectIdempotently(
+  remove: () => Promise<void>,
+  objectExists: () => Promise<boolean>,
+): Promise<void> {
+  try {
+    await remove();
+  } catch (removeError) {
+    if (!isNotFoundError(removeError)) throw removeError;
+    let stillExists: boolean;
+    try {
+      stillExists = await objectExists();
+    } catch {
+      throw removeError;
+    }
+    if (stillExists) throw removeError;
+  }
+}
+
+function pathBelongsToPlayer(path: string, playerId: string | null): boolean {
+  if (!playerId || !path.startsWith(`${playerId}/`)) return false;
+  const parts = path.split('/');
+  return parts.length >= 2 && parts[0] === playerId &&
+    parts.slice(1).every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const REGISTRATION_FILENAME = new RegExp(`^${UUID}\\.(?:jpg|png|webp|pdf)$`, 'i');
+
+function registrationPathIds(path: string): { applicationId: string; childId: string } | null {
+  const parts = path.split('/');
+  if (
+    parts.length !== 4 ||
+    parts[0] !== 'applications' ||
+    !new RegExp(`^${UUID}$`, 'i').test(parts[1]) ||
+    !new RegExp(`^${UUID}$`, 'i').test(parts[2]) ||
+    !REGISTRATION_FILENAME.test(parts[3])
+  ) return null;
+  return { applicationId: parts[1], childId: parts[2] };
+}
+
+function registrationLinkMatches(
+  path: string,
+  playerId: string | null,
+  link: PromotedRegistrationLink | null,
+): boolean {
+  if (!playerId || !link) return false;
+  const pathIds = registrationPathIds(path);
+  if (!pathIds) return false;
+  const sameId = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+  return sameId(link.applicationId, pathIds.applicationId) &&
+    link.childId !== null && sameId(link.childId, pathIds.childId) &&
+    link.approvedPlayerId === playerId &&
+    sameId(link.linkedChildId, pathIds.childId) &&
+    sameId(link.linkedChildApplicationId, pathIds.applicationId) &&
+    link.linkedChildApprovedPlayerId === playerId;
+}
+
+/**
+ * Delete one exact document object, then its metadata row. Ordinary player paths
+ * retain their existing behavior. Registration paths are accepted only when the
+ * database proves the exact source document, application, child, and player link.
+ * Storage must succeed first so retries remain safe.
+ */
+export async function deletePlayerDocument(
+  documentId: unknown,
+  staff: ActiveStaff | null,
+  deps: DeleteDependencies,
+): Promise<DeleteResult> {
+  if (typeof documentId !== 'string' || !documentId.trim()) {
+    return { status: 400, body: { error: 'documentId is required' } };
+  }
+  if (!staff || staff.status !== 'active' || staff.role !== 'manager') {
+    return { status: 403, body: { error: 'Only an active manager may delete player files' } };
+  }
+
+  let row: PlayerDocument | null;
+  try {
+    row = await deps.findDocument(documentId);
+  } catch {
+    return { status: 500, body: { error: 'Database lookup failed' } };
+  }
+  if (!row) return { status: 404, body: { error: 'Document not found' } };
+  if (row.id !== documentId) {
+    return { status: 403, body: { error: 'Path does not match player' } };
+  }
+
+  if (!pathBelongsToPlayer(row.file_path, row.player_id)) {
+    const pathIds = registrationPathIds(row.file_path);
+    if (!pathIds || !row.player_id) {
+      return { status: 403, body: { error: 'Path does not match player' } };
+    }
+    let link: PromotedRegistrationLink | null;
+    try {
+      link = await deps.findPromotedRegistrationLink(row.file_path, row.player_id);
+    } catch {
+      return { status: 500, body: { error: 'Database lookup failed' } };
+    }
+    if (!registrationLinkMatches(row.file_path, row.player_id, link)) {
+      return { status: 403, body: { error: 'Path does not match player' } };
+    }
+  }
+
+  try {
+    await deps.removeObject(row.file_path);
+  } catch {
+    // Do not discard the only database pointer while the private object remains.
+    return { status: 502, body: { error: 'Storage deletion failed; retry the request' } };
+  }
+
+  try {
+    await deps.deleteMetadata(documentId);
+  } catch {
+    // The object may already be gone; the retained row lets a retry repeat the
+    // exact storage removal before attempting the metadata deletion again.
+    return { status: 500, body: { error: 'Failed to delete document record' } };
+  }
+  return { status: 200, body: { success: true } };
+}
