@@ -1,0 +1,30 @@
+name: Shooter test document deletion live check
+on:
+  push:
+    branches: ['fix/player-document-delete-20261215']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: shooter-test-document-deletion
+  cancel-in-progress: false
+jobs:
+  live:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/fix/player-document-delete-20261215'
+    environment: shooter-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - name: Test synthetic document only
+        env:
+          SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+          SHOOTER_TEST_COACH_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+        run: node scripts/qa172-document-delete-live.mjs
