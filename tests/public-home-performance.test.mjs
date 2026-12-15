@@ -38,6 +38,48 @@ test('early banner preload follows public routing, including campaigns and auth 
   }
 });
 
+test('built hints follow only public static dependencies, including on bookmarked English pages', async () => {
+  const { default: config } = await import('../vite.config.ts');
+  const plugin = config.plugins.find(item => item.name === 'preload-public-home');
+  const chunk = (fileName, imports = []) => ({ type: 'chunk', fileName, imports });
+  const bundle = {
+    'home-123.js': {
+      ...chunk('home-123.js', ['entry.js', 'runtime.js', 'gallery.js', 'icons.js']),
+      facadeModuleId: '/src/views/AcademyHome.tsx',
+      viteMetadata: { importedCss: new Set(['home-456.css']) },
+      dynamicImports: ['site-content.js'],
+    },
+    'gallery.js': chunk('gallery.js', ['icons.js']),
+    'icons.js': chunk('icons.js', ['gallery.js']),
+    'entry.js': { ...chunk('entry.js'), isEntry: true },
+    'runtime.js': chunk('runtime.js'),
+    'site-content.js': chunk('site-content.js', ['supabase.js']),
+    'supabase.js': chunk('supabase.js'),
+  };
+  const output = plugin.transformIndexHtml(preload + '\n// href="/runtime.js"', { bundle });
+  for (const search of ['', '?lang=en', '?view=login', '?type=recovery', '?view=join', '?tab=dashboard']) {
+    const links = [];
+    vm.runInNewContext(output, {
+      URLSearchParams, location: { pathname: '/', search, hash: '' },
+      document: {
+        createElement: () => ({ setAttribute(name, value) { this[name] = value; } }),
+        head: { appendChild: link => links.push(link) },
+      },
+    });
+    if (search && search !== '?lang=en') {
+      assert.equal(links.length, 0, search);
+      continue;
+    }
+    assert.equal(links[0].as, 'image');
+    assert.deepEqual(links.slice(1).map(link => [link.rel, link.href]), [
+      ['modulepreload', '/home-123.js'], ['preload', '/home-456.css'],
+      ['modulepreload', '/gallery.js'], ['modulepreload', '/icons.js'],
+    ]);
+    assert.equal(links[2].as, 'style');
+    assert.ok(links.slice(1).every(link => link.crossOrigin === 'anonymous'));
+  }
+});
+
 function page(readyState) {
   const listeners = new Map();
   const timers = new Map();
