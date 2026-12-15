@@ -37,11 +37,12 @@ export function AcademyGallery({ photos = publicGallery, lang = 'ar' }: { photos
   return <>
     <div className="ah-gallery">{albums.map((album, index) => {
       const cover = album.photos[0];
+      const action = `${tr("عرض صور النشاط")} (${album.photos.length})`;
       const teamCover = cover.src === '/home/festival-team.jpg' || cover.src === '/home/festival-team.webp';
       return <figure key={album.title}>
-        <button type="button" onClick={() => open(index)} aria-label={lang === 'en' ? `Open album ${album.title}, ${album.photos.length} photos` : `عرض ألبوم ${album.title}، ${album.photos.length} صور`}>
+        <button type="button" onClick={() => open(index)} aria-label={`${action} — ${album.title}`}>
           <img src={teamCover ? '/home/festival-team-720.webp' : cover.src} alt={cover.alt} loading="lazy" decoding="async" width="1200" height="860"/>
-          <span><Maximize2 size={16}/> {tr("عرض صور النشاط")} ({album.photos.length})</span>
+          <span><Maximize2 size={16} aria-hidden="true"/> {action}</span>
         </button>
         <figcaption><h3>{album.title}</h3><p>{cover.caption}</p></figcaption>
       </figure>;
