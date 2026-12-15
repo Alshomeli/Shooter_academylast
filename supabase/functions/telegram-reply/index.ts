@@ -442,8 +442,15 @@ function followUp(raw:string,session:AgentSession){
  }
  return {question:raw,reply:'ما عندي سؤال بانتظار التأكيد. اكتب طلبك أو أرسله بصوتك، مثل «كم عدد اللاعبين المسجلين؟»'};
 }
+// Independent quotas for conversation and speech. Never cache a user's response.
+let speechPausedUntil=0, conversationPausedUntil=0;
+function retryAt(res:Response){
+ const value=res.headers.get('retry-after');
+ const seconds=value&&/^\d+$/.test(value)?Number(value):60;
+ return Date.now()+Math.min(300,Math.max(5,seconds))*1000;
+}
 async function geminiText(rules:string,input:string,json=false):Promise<string|null>{
- if(!geminiKey)return null;
+ if(!geminiKey||Date.now()<conversationPausedUntil)return null;
  const selected=optionalServerEnv('GEMINI','AGENT','MODEL')?.trim()||flashLite;
  for(const model of [selected,selected===flashLite?flash:flashLite]){
   try{
@@ -454,6 +461,7 @@ async function geminiText(rules:string,input:string,json=false):Promise<string|n
      generationConfig:{temperature:json?0:0.2,maxOutputTokens:json?512:1800,...(json?{responseMimeType:'application/json'}:{})}})});
    if(!res.ok){
     console.warn('agent-response gemini '+res.status);
+    if(res.status===429)conversationPausedUntil=retryAt(res);
     if([404,408,500,502,503,504].includes(res.status))continue;
     return null;
    }
@@ -477,7 +485,7 @@ function telegramMp3(data:string){
  const binary=atob(data);
  if(binary.length<2||binary.length%2||binary.startsWith('RIFF'))return null;
  const encoder=new Mp3Encoder(1,24000,64);
- const chunks:Uint8Array[]=[];
+ const chunks:BlobPart[]=[];
  for(let i=0;i<binary.length;i+=2304){
   const pcm=new Int16Array(Math.min(1152,(binary.length-i)/2));
   for(let j=0;j<pcm.length;j++)pcm[j]=binary.charCodeAt(i+j*2)|(binary.charCodeAt(i+j*2+1)<<8);
@@ -488,7 +496,7 @@ function telegramMp3(data:string){
  return new Blob(chunks,{type:'audio/mpeg'});
 }
 async function geminiSpeech(answer:string){
- if(!geminiKey||!answer||answer.length>4000)return null;
+ if(!geminiKey||!answer||answer.length>4000||Date.now()<speechPausedUntil)return null;
  const headers={'x-goog-api-key':geminiKey,'content-type':'application/json'};
  const style='Read the complete text exactly, with no additions or summary. Use natural Bahraini Arabic for Arabic text.';
  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/interactions',{
@@ -508,6 +516,7 @@ async function geminiSpeech(answer:string){
   return null;
  }
  console.warn('gemini-tts '+res.status);
+ if(res.status===429)speechPausedUntil=retryAt(res);
  if(![400,404,503].includes(res.status))return null;
  // Some projects still expose the previous Gemini speech model only.
  const fallback=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-tts-preview:generateContent',{
@@ -515,7 +524,7 @@ async function geminiSpeech(answer:string){
   body:JSON.stringify({contents:[{parts:[{text:style+'\n'+answer}]}],generationConfig:{responseModalities:['AUDIO'],
    speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Kore'}}}}})
  });
- if(!fallback.ok){console.warn('gemini-tts-backup '+fallback.status);return null}
+ if(!fallback.ok){if(fallback.status===429)speechPausedUntil=retryAt(fallback);console.warn('gemini-tts-backup '+fallback.status);return null}
  const candidate=(await fallback.json()).candidates?.[0];
  const part=candidate?.content?.parts?.find((x:{inlineData?:unknown})=>x.inlineData);
  return candidate?.finishReason==='STOP'&&part?.inlineData?.data?telegramMp3(part.inlineData.data):null;
@@ -567,7 +576,7 @@ async function agentTurn(message:TelegramMessage,actor:string,input:string){
  const saved=await rpc('save',{p_token:session.token,p_turn:turn});
  if(!saved?.active)return true;
  await sendMessage(chat,answer);
- if(session.voice&&!(await agentSpeak(chat,answer)))await sendMessage(chat,'تعذّر تشغيل الصوت. الإجابة كاملة في الرسالة السابقة. استخدم /text لإيقاف الصوت.');
+ if(session.voice&&Date.now()>=speechPausedUntil&&!(await agentSpeak(chat,answer)))await sendMessage(chat,'تعذّر تشغيل الصوت. الإجابة كاملة في الرسالة السابقة. استخدم /text لإيقاف الصوت.');
  return true;
 }
 
@@ -819,6 +828,35 @@ function pendingView(z:AlertData){
  keys.push([btn('تحديث المعلّق','pending'),...home()]);
  return {text:lines.join('\n'),keys};
 }
+type FutureBatch = {empty?:boolean;claim?:string;chat?:string;logins?:number;dues?:number;ok?:boolean};
+// No opt-in by default. Never call the legacy claim RPCs, which include historical rows.
+async function deliverFuture(secret:string|null){
+ if(!secret || secret.length>512 || !TELEGRAM_BOT_TOKEN) return false;
+ const p_digest=await sha256Hex(secret);
+ const rpc=(p_op:string,p_claim?:string)=>callRpc<FutureBatch>('shooter_delivery_v2',{p_digest,p_op,p_claim});
+ const batch=await rpc('claim');
+ if(batch?.empty)return true;
+ if(!batch?.claim||!batch.chat||!/^\d{1,16}$/.test(batch.chat)||batch.chat.startsWith('0'))return false;
+ const {logins=0,dues=0}=batch;
+ if(![logins,dues].every(n=>Number.isInteger(n)&&n>=0&&n<=50)||!!logins===!!dues)return false;
+ const text=logins
+  ? 'عمليات دخول جديدة إلى المنصة: '+logins+'. راجع سجل الدخول في لوحة الإدارة.'
+  : 'اشتراكات بدأت فترتها وبانتظار السداد: '+dues+'. راجع التفاصيل في منصة شوتر.';
+ let sent=false;
+ try{
+  const response=await fetch('https://api.telegram.org/bot'+TELEGRAM_BOT_TOKEN+'/sendMessage',{
+   method:'POST',headers:{'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(6500),
+   body:JSON.stringify({chat_id:batch.chat,text,protect_content:true})
+  });
+  const receipt=await response.json();
+  sent=response.ok&&receipt.ok===true&&receipt.result?.chat?.type==='private'&&String(receipt.result.chat.id)===batch.chat;
+ }catch{
+  // Ambiguous delivery: do not automatically replay a message that may have arrived.
+ }
+ const ack=await rpc(sent?'sent':'failed',batch.claim);
+ return sent&&ack?.ok===true;
+}
+
 async function deliverPending(secret:string|null){
  if(!secret||secret.length>512)return new Response('unauthorized',{status:401});
  const p_digest=await sha256Hex(secret);
@@ -1087,7 +1125,12 @@ Deno.serve(async (req) => {
 
   if (payload.action === 'voice_health')return voiceHealth(dispatchSecretHeader);
   if (payload.action === "flush_registration_notifications") {
-    return deliverPending(dispatchSecretHeader);
+    if (Deno.env.get('SHOOTER_FUTURE_DELIVERY') !== 'enabled') return deliverPending(dispatchSecretHeader);
+    const [existing,ok]=await Promise.all([
+      deliverPending(dispatchSecretHeader),
+      deliverFuture(dispatchSecretHeader).catch(()=>false)
+    ]);
+    return existing.ok&&!ok ? new Response(null,{status:503}) : existing;
   }
 
   if (!fromTelegram) return new Response("unauthorized", {status:401});
