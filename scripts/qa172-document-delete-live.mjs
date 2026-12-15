@@ -5,7 +5,7 @@ const url='https://isqsnmtfdsmokbzvktkc.supabase.co';
 const key=process.env.SHOOTER_TEST_PUBLISHABLE_KEY;
 assert(key,'Missing test publishable key');
 const fixtures={
-  MANAGER:{email:'qa139-manager@example.invalid',id:'a724c0aa-a2ec-4b3f-91b9-509eb3252374'},
+  MANAGER:{email:'qa172-delete-manager@example.invalid',id:'52a22c23-73ac-40d8-9133-d8fe04fbd9fb'},
   COACH:{email:'qa139-coach-a@example.invalid',id:'f51fd163-80b3-4eec-b06c-765413703c90'},
 };
 async function login(role){
@@ -26,7 +26,7 @@ async function login(role){
   const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.signInWithPassword({email:fixtures[role].email,password});
   if(error?.code==='invalid_credentials'){
-    throw new Error(`${role} authentication failed for ${fixtures[role].email}: HTTP ${error.status ?? 'unknown'} — invalid_credentials. Verify the GitHub Actions secret SHOOTER_TEST_${role}_PASSWORD is the current password for this fixture account.`);
+    throw new Error(`${role} authentication failed for ${fixtures[role].email}: HTTP ${error.status ?? 'unknown'} — invalid_credentials. Verify the GitHub Actions secret ${role==='MANAGER' ? 'SHOOTER_TEST_QA172_MANAGER_PASSWORD' : 'SHOOTER_TEST_COACH_PASSWORD'} is the current password for this fixture account.`);
   }
   assert(!error,`${role} authentication failed: HTTP ${error?.status ?? 'unknown'} — ${error?.code ?? 'unknown'}`);
   assert(data.user?.id===fixtures[role].id,'Unexpected '+role+' fixture identity');
