@@ -35,7 +35,7 @@ jobs:
           }
           run_check dependencies npm audit --json
           run_check production-dependencies npm audit --omit=dev --json
-          run_check unused npx --yes knip@5.63.0 --reporter json --no-progress
+          run_check unused npx --yes --package=knip@5.63.0 --package=typescript@5.9.3 -- knip --reporter json --no-progress
           run_check duplication npx --yes jscpd@4.0.5 src supabase/functions scripts --reporters json --output "$out/duplication" --min-lines 10 --min-tokens 70
       - name: Scan Git history for secrets (redacted)
         shell: bash
