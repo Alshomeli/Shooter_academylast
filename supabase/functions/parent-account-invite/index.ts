@@ -112,13 +112,26 @@ Deno.serve(async (req) => {
   if (body.confirm !== true) return reply(origin, 400, { error: "explicit_confirmation_required" });
   if (parent.user_id) return reply(origin, 409, { error: "parent_already_linked" });
 
-  const { data: usersPage, error: listError } = await serverClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (listError) {
-    console.error("Parent invite user lookup failed", listError.message);
-    return reply(origin, 500, { error: "auth_lookup_failed" });
+  // Never invite an account based on an incomplete lookup.
+  const existing: { id: string }[] = [];
+  const perPage = 1000;
+  let lookupComplete = false;
+  for (let page = 1; page <= 100; page++) {
+    const { data: usersPage, error: listError } = await serverClient.auth.admin.listUsers({ page, perPage });
+    if (listError || !usersPage || !Array.isArray(usersPage.users)) {
+      console.error("Parent invite user lookup failed", listError?.code || "invalid_response");
+      return reply(origin, 500, { error: "auth_lookup_failed" });
+    }
+    for (const user of usersPage.users) {
+      if (String(user.email || "").trim().toLowerCase() === email) existing.push({ id: user.id });
+    }
+    if (existing.length > 1) return reply(origin, 409, { error: "duplicate_auth_email" });
+    if (usersPage.users.length < perPage) {
+      lookupComplete = true;
+      break;
+    }
   }
-
-  const existing = (usersPage.users || []).filter((user) => String(user.email || "").trim().toLowerCase() === email);
+  if (!lookupComplete) return reply(origin, 503, { error: "auth_lookup_incomplete" });
   if (existing.length > 1) return reply(origin, 409, { error: "duplicate_auth_email" });
 
   let authUserId: string;
