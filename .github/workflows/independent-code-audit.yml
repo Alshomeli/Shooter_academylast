@@ -35,7 +35,9 @@ jobs:
           }
           run_check dependencies npm audit --json
           run_check production-dependencies npm audit --omit=dev --json
-          run_check unused npx --yes --package=knip@5.63.0 --package=typescript@5.9.3 -- knip --reporter json --no-progress
+          run_check unused-exports npx --yes ts-prune@0.10.3 -p tsconfig.app.json
+          run_check unused-locals ./node_modules/.bin/tsc --noEmit -p tsconfig.app.json --noUnusedLocals --noUnusedParameters --pretty false
+          run_check unused-files npx --yes madge@8.0.0 --orphans --json --extensions ts,tsx,js,jsx --ts-config tsconfig.app.json src
           run_check duplication npx --yes jscpd@4.0.5 src supabase/functions scripts --reporters json --output "$out/duplication" --min-lines 10 --min-tokens 70
       - name: Scan Git history for secrets (redacted)
         shell: bash
