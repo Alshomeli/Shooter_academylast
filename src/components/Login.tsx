@@ -105,7 +105,7 @@ export function Login({ onLogin, lang, setLang, recovery = false, registrationEn
       }
       const member = await db.getCurrentUser();
       if (!member) throw new Error(text('تعذر تحميل حسابك. حاول مجددًا.', 'Could not load your account. Please try again.'));
-      if (!member.registrationOnly && !member.accountDisabled) {
+      if (!member.registrationOnly && !member.accountDisabled && !member.managerMfa?.required) {
         await db.addLoginAuditLog({ id: '', action: 'login', details: '', timestamp: '', userRole: '', userName: '' }).catch(console.error);
       }
       onLogin(member);

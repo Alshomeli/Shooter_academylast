@@ -1,4 +1,5 @@
 import type { EvaluationDraft } from '@/lib/evaluation-template';
+import { managerMfa } from '@/lib/manager-mfa';
 import { resolveOnboardingMode } from '@/lib/onboarding-mode';
 import { supabase } from '@/lib/supabase';
 import { collectionChanges, type Row } from '@/lib/collection-diff';
@@ -179,7 +180,10 @@ export const db = {
     if (staffError) throw staffError;
     if (parentError) throw parentError;
     if (staff) {
-      if (staff.status === 'active') return { ...staff, coachKind: staff.coach_kind, authUserId: user.id } as CurrentUser;
+      if (staff.status === 'active') {
+        const assurance = staff.role === 'manager' ? await managerMfa(user) : undefined;
+        return { ...staff, coachKind: staff.coach_kind, authUserId: user.id, managerMfa: assurance } as CurrentUser;
+      }
       // A linked staff profile is an existing account even when disabled.
       // Do not route it back into onboarding as if it were a new applicant.
       return { ...staff, authUserId: user.id, accountDisabled: true } as CurrentUser;

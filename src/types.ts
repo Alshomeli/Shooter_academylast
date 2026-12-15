@@ -271,6 +271,7 @@ export interface StaffDocument {
 }
 
 export interface CurrentUser {
+  managerMfa?: { required: boolean; factorIds: string[] };
   coachKind?: CoachKind;
   authUserId?: string;
   registrationOnly?: boolean;

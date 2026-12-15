@@ -8,7 +8,10 @@ import { PageHeader } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { academyLogoSource, handleAcademyLogoError } from '@/lib/branding';
 
+import { ManagerEnrollment } from '@/components/ManagerMfa';
+
 interface SettingsProps {
+  enrolled: boolean;
   settings: Settings;
   onSettingsChange: (s: Settings) => void;
   activeRole: Role;
@@ -18,7 +21,7 @@ interface SettingsProps {
 const inputCls =
   'w-full bg-slate-50 dark:bg-slate-800 text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/50 text-slate-800 dark:text-white';
 
-export function SettingsView({ settings, onSettingsChange, activeRole, lang }: SettingsProps) {
+export function SettingsView({ enrolled, settings, onSettingsChange, activeRole, lang }: SettingsProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [form, setForm] = useState<Settings>(settings);
@@ -72,6 +75,7 @@ export function SettingsView({ settings, onSettingsChange, activeRole, lang }: S
         subtitle={isAr ? 'تهيئة الإعدادات العامة للأكاديمية والرسوم المعتمدة' : 'Configure general academy settings and approved fees'}
       />
 
+      <ManagerEnrollment enrolled={enrolled} lang={lang} />
       {saveError && <p role="alert" className="text-red-600">{saveError}</p>}
       {/* Form card */}
       <form

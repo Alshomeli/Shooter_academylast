@@ -15,6 +15,7 @@ import type {
   Match, Training, Transaction, Tournament as TournamentType, PlayerEvaluation,
   Settings as SettingsType, Notification, AuditLog,
 } from '@/types';
+import { ManagerChallenge } from '@/components/ManagerMfa';
 import { Login } from '@/components/Login';
 import { Sidebar } from '@/components/Sidebar';
 import { CoachOnboardingTour } from '@/components/CoachOnboardingTour';
@@ -214,7 +215,12 @@ function OAuthConsent({ lang }: { lang: Lang }) {
 }
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [memberSession, setCurrentUser] = useState<CurrentUser | null>(null);
+  // Effects, subscriptions and role views must not see a pending manager.
+  const pending = memberSession?.managerMfa?.required ? memberSession : null;
+  const currentUser = pending ? null : memberSession;
+  const pendingId = useRef<string | undefined>(undefined);
+  pendingId.current = pending?.authUserId;
   const [activeRole, setActiveRole] = useState<Role>('manager');
   const [currentTab, setCurrentTabState] = useState<ViewId>(() =>
     getInitialTab(window.location.pathname, window.location.search, window.location.hash)
@@ -267,7 +273,9 @@ export default function App() {
           setCurrentUser(member);
           if (member) {
             setActiveRole(member.role);
-            if ((_event === 'SIGNED_IN' || _event === 'INITIAL_SESSION') && !member.registrationOnly && !member.accountDisabled) {
+            const completedChallenge = _event === 'MFA_CHALLENGE_VERIFIED' && pendingId.current === member.authUserId;
+            if ((_event === 'SIGNED_IN' || _event === 'INITIAL_SESSION' || completedChallenge)
+              && !member.registrationOnly && !member.accountDisabled && !member.managerMfa?.required) {
               void db.addLoginAuditLog({ id: '', action: 'login', details: '', timestamp: '', userRole: '', userName: '' }).catch(console.error);
             }
             if (member.registrationOnly && member.registrationMode === 'staff') setCurrentTab('staff-registration');
@@ -672,7 +680,7 @@ export default function App() {
       case 'site-content':
         return <SiteContent activeRole={activeRole} lang={lang} staff={data.staff} />;
       case 'settings':
-        return data.settings ? <SettingsView settings={data.settings} onSettingsChange={saveSettings} activeRole={activeRole} lang={lang} /> : null;
+        return data.settings ? <SettingsView enrolled={Boolean(currentUser?.managerMfa)} settings={data.settings} onSettingsChange={saveSettings} activeRole={activeRole} lang={lang} /> : null;
       case 'registration':
         return <Registration lang={lang} />;
       case 'staff-registration':
@@ -697,6 +705,10 @@ export default function App() {
         <Loader2 className="h-8 w-8 text-brand-600 animate-spin" />
       </div>
     );
+  }
+
+  if (pending?.managerMfa) {
+    return <ManagerChallenge key={pending.authUserId} lang={lang} factorIds={pending.managerMfa.factorIds} onLogout={handleLogout} />;
   }
 
   if (oauthConsentPath && currentUser && !recovery) return <OAuthConsent lang={lang} />;
