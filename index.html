@@ -90,6 +90,16 @@
         link.setAttribute('imagesizes', '100vw');
         link.setAttribute('fetchpriority', 'high');
         document.head.appendChild(link);
+
+        for (const file of /* public-home-files */ []) {
+          const hint = document.createElement('link');
+          const style = file.endsWith('.css');
+          hint.rel = style ? 'preload' : 'modulepreload';
+          if (style) hint.as = 'style';
+          hint.crossOrigin = 'anonymous';
+          hint.href = '/' + file;
+          document.head.appendChild(hint);
+        }
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
