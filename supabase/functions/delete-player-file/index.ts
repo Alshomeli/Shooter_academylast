@@ -174,6 +174,11 @@ Deno.serve(async (req: Request) => {
 
     if (storageErr) {
       console.error("[delete-player-file] storage delete error:", storageErr.message);
+      // Preserve the record so the operation can be retried.
+      return new Response(
+        JSON.stringify({ error: "Failed to delete stored file" }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
     // 5. Delete the database row.
