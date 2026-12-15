@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, ShieldCheck, XCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { ManagerChallenge } from '@/components/ManagerMfa';
 import { db, prefs } from '@/lib/store';
 import type { CurrentUser, Lang } from '@/types';
 
@@ -77,6 +78,10 @@ export function OAuthConsent() {
       const currentMember = await db.getCurrentUser().catch(() => null);
       if (!active) return;
       setMember(currentMember);
+      if (!currentMember || currentMember.managerMfa?.required || currentMember.accountDisabled) {
+        setLoading(false);
+        return;
+      }
 
       const authData = await oauthRequest<AuthDetails>(`/oauth/authorizations/${encodeURIComponent(authorizationId)}`);
       if (!active) return;
@@ -89,14 +94,18 @@ export function OAuthConsent() {
       setLoading(false);
     };
 
-    void load();
+    void load().catch(() => {
+      if (!active) return;
+      setError(ar ? 'تعذر تحميل طلب التفويض.' : 'Could not load the authorization request.');
+      setLoading(false);
+    });
     return () => { active = false; };
   }, [authorizationId, ar]);
 
-  const allowed = Boolean(member && !member.registrationOnly && member.role !== 'parent');
+  const allowed = Boolean(member && details && !member.accountDisabled && !member.managerMfa?.required && !member.registrationOnly && member.role !== 'parent');
 
   const decide = async (approve: boolean) => {
-    if (!authorizationId || busy) return;
+    if (!authorizationId || busy || !allowed) return;
     setBusy(true); setError('');
     try {
       const result = await oauthRequest<{ redirect_url?: string }>(
@@ -113,6 +122,12 @@ export function OAuthConsent() {
       setBusy(false);
     }
   };
+
+  if (member?.managerMfa?.required) {
+    return <ManagerChallenge lang={lang} factorIds={member.managerMfa.factorIds}
+      onVerified={() => window.location.reload()}
+      onLogout={async () => { await supabase.auth.signOut(); window.location.replace('/'); }} />;
+  }
 
   if (loading) {
     return <main className="min-h-screen flex items-center justify-center bg-slate-950"><Loader2 className="h-8 w-8 animate-spin text-red-500" /></main>;

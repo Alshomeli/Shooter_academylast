@@ -8,11 +8,13 @@ const bundle = await build({
     b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: 'export const supabase = globalThis.__routingSupabase;', loader: 'js' }));
   } }],
 });
-let rows, metadata, updates, queries;
+let rows, metadata, updates, queries, factors, level, sessionId;
 globalThis.window = { location: { search: '' } };
 globalThis.__routingSupabase = {
   auth: {
-    getUser: async () => ({ data: { user: { id: 'self', email: 'test@example.invalid', user_metadata: metadata } } }),
+    getUser: async () => ({ data: { user: { id: 'self', email: 'test@example.invalid', user_metadata: metadata, factors } } }),
+    getSession: async () => ({data:{session:{user:{id:sessionId}}}}),
+    mfa: {getAuthenticatorAssuranceLevel: async () => ({data:{currentLevel: level}})},
     updateUser: async ({data}) => { updates.push(data); Object.assign(metadata, data); return {}; },
   },
   from(table) {
@@ -56,4 +58,24 @@ test('unidentified user sees choice instead of parent portal', async () => {
   const user = await db.getCurrentUser();
   assert.equal(user.registrationMode, 'choose'); assert.equal(user.registrationOnly, true);
   assert.equal(updates.length, 0);
+});
+
+test('manager gate tracks verified factors, assurance and the authenticated account', async () => {
+  reset();
+  rows.staff = { id: 's1', role: 'manager', status: 'active' };
+  sessionId = 'self';
+  level = 'aal1';
+  factors = [{ id: 'pending', status: 'unverified', factor_type: 'totp' }];
+  assert.equal((await db.getCurrentUser()).managerMfa, undefined);
+  factors.push({ id: 'active', status: 'verified', factor_type: 'totp' });
+  assert.deepEqual((await db.getCurrentUser()).managerMfa, { required: true, factorIds: ['active'] });
+  level = 'aal2';
+  assert.equal((await db.getCurrentUser()).managerMfa.required, false);
+  sessionId = 'other';
+  await assert.rejects(db.getCurrentUser(), /Session changed/);
+  sessionId = 'self';
+  level = null;
+  await assert.rejects(db.getCurrentUser(), /confirm session/);
+  rows.staff.role = 'coach';
+  assert.equal((await db.getCurrentUser()).managerMfa, undefined);
 });
