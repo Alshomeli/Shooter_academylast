@@ -9,7 +9,13 @@ async function login(n,role){
   assert(password,'Missing '+role+' test password');
   const client=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data,error}=await client.auth.signInWithPassword({email:'qa139-'+n+'@example.invalid',password});
-  assert(!error&&data.user?.id==='13900000-0000-4000-8000-00000000000'+n,'Unexpected '+role+' identity');
+  if(error){
+    const code=String(error.code||'unknown').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
+    throw new Error(role+' authentication failed; HTTP '+(Number(error.status)||0)+'; code '+code);
+  }
+  assert(data.user?.id==='13900000-0000-4000-8000-00000000000'+n,role+' fixture identity mismatch');
+  assert(data.session?.access_token,role+' session missing');
+  console.log('PASS '+role+' fixture identity and session');
   return {client,token:data.session.access_token};
 }
 const manager=await login(1,'MANAGER'),coach=await login(3,'COACH');
