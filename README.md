@@ -4,9 +4,11 @@ Football academy management platform for players, parents, coaches, subscription
 
 ## Production
 
-- Frontend: https://shooter-academy-new-1vvk.bolt.host/
+- Frontend: https://shooter.academy/
 - Bolt project: https://bolt.new/~/sb1-ocfcalnf
 - Backend: Supabase project `jgvfruijtixguavspyer`
+
+The former Bolt URL is a legacy entry point. Publish the updated main branch in Bolt and check the [domain rollout guide](docs/google-search-and-domain-transition-2026-10-15.md).
 
 ## Quality checks
 
