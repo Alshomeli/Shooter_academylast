@@ -16,7 +16,7 @@ import type { Attendance, CurrentUser, Lang, PaymentProof, Player, PlayerDocumen
 import { db } from '@/lib/store';
 import { prepareFamilyReceiptIntake } from '@/lib/family-receipt-intake';
 import { siblingPaymentGroups } from '@/lib/family-payment-groups';
-import { familyPaymentsEnabled, getClaimedFamilySubscriptionIds } from '@/lib/family-receipt-queue';
+import { canSubmitNewFamilyReceipt, familyPaymentsEnabled, getClaimedFamilySubscriptionIds } from '@/lib/family-receipt-queue';
 import { submitFamilyReceiptForReview, resubmitFamilyReceiptForReview } from '@/lib/family-receipt-upload';
 import { tr } from '@/lib/i18n';
 import { deletePlayerFile, uploadPlayerFile, UploadError } from '@/lib/uploads';
@@ -162,6 +162,29 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   const [familyCorrections,setFamilyCorrections] = useState<Array<{id:string;status:string;review_note:string|null}>>([]);
   const [correctionReceiptId,setCorrectionReceiptId] = useState('');
 
+  const [pilotEligibleUser, setPilotEligibleUser] = useState<string | null>(null);
+  const canStartFamilyReceipt = familyPaymentsEnabled && !!user.authUserId && pilotEligibleUser === user.authUserId;
+
+  useEffect(() => {
+    const authUserId = user.authUserId;
+    if (!familyPaymentsEnabled || !authUserId) return;
+    let current = true;
+    let request = 0;
+    const checkEligibility = async () => {
+      const generation = ++request;
+      const allowed = await canSubmitNewFamilyReceipt().catch(() => false);
+      if (current && request === generation) setPilotEligibleUser(allowed ? authUserId : null);
+    };
+    void checkEligibility();
+    const timer = window.setInterval(checkEligibility, 60000);
+    window.addEventListener('focus', checkEligibility);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkEligibility);
+    };
+  }, [user.authUserId]);
+
   const familyGroups = siblingPaymentGroups(
     subscriptions.filter(s => s.startDate <= bahrainToday()), players.map(p => p.id),
     [...paymentProofs.filter(proof => ['pending','needs_info','approved'].includes(proof.status)).map(proof => proof.subscriptionId), ...familyClaimedIds],
@@ -237,7 +260,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       .in('status',['needs_info','rejected']).order('created_at',{ascending:false});
   };
   const sendFamilyReceipt = async () => {
-    if (!familyPaymentsEnabled || familyReceiptBusy || correctionReceiptId) return;
+    if (!canStartFamilyReceipt || familyReceiptBusy || correctionReceiptId) return;
     if (!familyReceiptFile || !user.authUserId || familyUnpaid.length < 2) {
       setFamilyReceiptError(text('اختر إيصالاً واشتراكات أشقاء مؤهلة.','Select a receipt and eligible sibling subscriptions.'));
       return;
@@ -465,7 +488,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
                 ? text('أُرسل الإيصال لمراجعة المدير.', 'Receipt sent for manager review.')
                 : text('أُرسل الإيصال، لكن تعذّر تحديث القائمة. حدّث الصفحة ولا ترسله مرة ثانية.', 'Receipt sent, but the list could not refresh. Reload the page without resending.')}
             </p>}
-            {familyUnpaid.length > 1 && (
+            {canStartFamilyReceipt && familyUnpaid.length > 1 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/20 dark:text-amber-200">
                 <p className="font-bold">{text('ملخص اشتراكات الأشقاء', 'Sibling subscriptions summary')}</p>
                 <p>{familyUnpaid.length} {text('اشتراكات غير مدفوعة', 'unpaid subscriptions')} · {familyTotal.toFixed(3)} BHD · {selectedFamilyGroup?.period}</p>
@@ -480,7 +503,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
                 <button type="button" onClick={() => openFamilyReceipt()} className="mt-2 rounded-lg border border-amber-600 px-3 py-2 font-bold">
                   {text('معاينة إيصال موحد (تجريبي)', 'Preview shared receipt (beta)')}
                 </button>
-                <p className="mt-1 text-xs">{familyPaymentsEnabled ? text('الإيصال يخضع لمراجعة المدير قبل اعتماد الدفع.', 'The receipt requires manager review before payment approval.') : text('الميزة قيد التطوير ولا ترسل دفعات حالياً.', 'This feature is in development and does not submit payments.')}</p>
+                <p className="mt-1 text-xs">{text('الإيصال يخضع لمراجعة المدير قبل اعتماد الدفع.', 'The receipt requires manager review before payment approval.')}</p>
               </div>
             )}
             {familyPaymentsEnabled && familyCorrections.length>0 && <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 dark:bg-amber-950/20 space-y-2">
@@ -618,7 +641,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           <label className="block text-sm">{text('صورة الإيصال أو PDF', 'Receipt image or PDF')}<input className="mt-1 block w-full" type="file" disabled={familyReceiptBusy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => setFamilyReceiptFile(e.target.files?.[0] || null)}/></label>
           {familyReceiptError && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">{familyReceiptError}</p>}
           {!correctionReceiptId && <button type="button" disabled={familyReceiptBusy} onClick={previewFamilyReceipt} className="rounded-lg bg-brand-600 px-4 py-2 font-bold text-white">{text('فحص البيانات دون إرسال', 'Validate without submitting')}</button>}
-          {familyPaymentsEnabled
+          {(correctionReceiptId ? familyPaymentsEnabled : canStartFamilyReceipt)
             ? <button type="button" disabled={familyReceiptBusy || !familyReceiptFile} onClick={() => void (correctionReceiptId ? correctFamilyReceipt() : sendFamilyReceipt())} className="rounded-lg bg-brand-600 px-4 py-2 font-bold text-white disabled:opacity-50">
               {familyReceiptBusy ? text('جارٍ إرسال الطلب', 'Submitting request')
                 : correctionReceiptId ? text('إعادة إرسال الإيصال للتصحيح', 'Resubmit receipt correction')

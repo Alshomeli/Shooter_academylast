@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { createClient } from '@supabase/supabase-js';
+import { configureLocalFamilyPilot } from './local-family-pilot-fixture.mjs';
 
 // This fixture runs ONLY against disposable GitHub Actions Docker Supabase.
 // Never accept remote URLs, linked projects, or deployment credentials.
@@ -44,6 +45,7 @@ async function insert(table,records){
  if(error)throw new Error(table+': '+error.message);
 }
 await insert('parents',{id:parentId,name:'Local Parent',user_id:a.id,joined_date:'2026-10-01'});
+configureLocalFamilyPilot(parentId,true);
 const birthTeamId='family-age-'+token;
 const coach=await user('coach');
 const coachId='family-coach-'+token;
@@ -98,6 +100,7 @@ try {
  assert.equal((await a.client.storage.from('payment-proofs').download(first.proof_path)).error,null);
  assert.ok((await other.client.storage.from('payment-proofs').download(first.proof_path)).error);
  console.log('PASS browser parent upload reached real private Supabase; both subscriptions still unpaid before review');
+ configureLocalFamilyPilot(parentId,false);
  const managerPage=await open('manager',manager);
  const proofs=()=>managerPage.getByRole('button',{name:/Payment proofs/}).click();
  await proofs();

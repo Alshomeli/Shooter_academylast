@@ -1,5 +1,11 @@
 import { supabase } from './supabase.ts';
 export const familyPaymentsEnabled = import.meta.env.VITE_ENABLE_FAMILY_RECEIPTS === 'true';
+export async function canSubmitNewFamilyReceipt(): Promise<boolean> {
+ if (!familyPaymentsEnabled) return false;
+ const { data, error } = await supabase.rpc('family_receipt_pilot_eligible');
+ return !error && data === true;
+}
+
 export interface FamilyReceiptQueueItem {
  id: string; parent_user_id: string; proof_path: string; transfer_date: string;
  expected_amount: number; status: 'pending'|'needs_info'|'rejected'|'approved';
