@@ -6,6 +6,7 @@ import {
 import type { Match, Training, Team, Player, Lang, Role } from '@/types';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, SaveButton } from '@/components/ui';
 import { tr, statusLabel } from '@/lib/i18n';
+import { trainingCalendar, bahrainCalendarToday } from '@/lib/training-calendar';
 
 interface SchedulesProps {
   matches: Match[];
@@ -65,7 +66,7 @@ export function Schedules({
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
-  const [tab, setTab] = useState<SubTab>('matches');
+  const [tab, setTab] = useState<SubTab>(activeRole === 'coach' ? 'trainings' : 'matches');
 
   const canEdit = activeRole === 'manager' || activeRole === 'coach';
 
@@ -479,6 +480,7 @@ export function Schedules({
         <TrainingForm
           training={editTraining}
           teams={teams}
+          trainings={trainings}
           onSave={handleSaveTraining}
           onClose={() => {
             setShowTraining(false);
@@ -703,12 +705,14 @@ function MatchForm({
 function TrainingForm({
   training,
   teams,
+  trainings,
   onSave,
   onClose,
   lang,
 }: {
   training: Training | null;
   teams: Team[];
+  trainings: Training[];
   onSave: (data: TrainingForm, id?: string) => void;
   onClose: () => void;
   lang: Lang;
@@ -727,9 +731,14 @@ function TrainingForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const selectedTeam = teams.find(team => team.id === form.teamId);
+  const otherSessions = trainings.filter(item => item.teamId === form.teamId && item.id !== training?.id);
+  const dates = trainingCalendar(bahrainCalendarToday(), selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate));
+  const selectedDate = form.sessionDate ? trainingCalendar(form.sessionDate, selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate), 1)[0] : undefined;
+  const duplicate = otherSessions.some(item => item.sessionDate === form.sessionDate && item.title.trim().toLowerCase() === form.title.trim().toLowerCase() && item.durationMinutes === Number(form.durationMinutes));
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.teamId || !form.title || !form.sessionDate) return;
+    if (!selectedTeam || !form.title.trim() || !form.sessionDate || duplicate) return;
     if (saving) return;
     setSaving(true); setSaveError('');
     try {
@@ -737,7 +746,7 @@ function TrainingForm({
       {
         version: training?.version,
         teamId: form.teamId,
-        title: form.title,
+        title: form.title.trim(),
         sessionDate: form.sessionDate,
         durationMinutes: Number(form.durationMinutes),
         objectives: form.objectives,
@@ -804,6 +813,36 @@ function TrainingForm({
           </Field>
         </div>
 
+        {!training && selectedTeam && (
+          <section aria-label={isAr ? 'تقويم التدريب السريع' : 'Quick training calendar'} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-bold text-sm">{isAr ? 'اختر يوم التدريب' : 'Choose a training day'}</h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{isAr ? '★ يوم معتمد · ✓ توجد حصة' : '★ Scheduled day · ✓ Existing session'}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {dates.map(day => (
+                <button key={day.date} type="button" disabled={saving} aria-pressed={form.sessionDate === day.date}
+                  aria-label={`${isAr ? day.ar : day.en} ${day.date}${day.scheduled ? (isAr ? '، يوم تدريب معتمد' : ', scheduled day') : ''}${day.recorded ? (isAr ? '، حصص مسجلة: ' : ', existing sessions: ') + day.recorded : ''}`}
+                  onClick={() => setForm(prev => ({...prev, sessionDate: day.date}))}
+                  className={`min-h-12 rounded-lg border p-2 text-xs font-bold text-start ${form.sessionDate === day.date ? 'bg-brand-600 border-brand-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800'}`}>
+                  <span>{day.scheduled ? '★ ' : ''}{isAr ? day.ar : day.en}</span>
+                  <span className="block font-normal" dir="ltr">{day.date.slice(5)}</span>
+                  {day.recorded > 0 && <span className="block">{isAr ? '✓ مسجلة: ' : '✓ Recorded: '}{day.recorded}</span>}
+                </button>
+              ))}
+            </div>
+            {selectedTeam.trainingTime && <p className="text-sm"><strong>{isAr ? 'الموعد المعتاد: ' : 'Usual team time: '}</strong>{selectedTeam.trainingTime}</p>}
+            {selectedDate && selectedTeam.trainingDays.length > 0 && !selectedDate.scheduled && <p className="text-xs text-amber-700 dark:text-amber-400" role="status">{isAr ? 'هذا اليوم خارج جدول الفريق المعتاد. يمكنك متابعة إضافة حصة استثنائية.' : 'This date is outside the usual team schedule. You may add an exceptional session.'}</p>}
+            {selectedDate && selectedDate.recorded > 0 && <p className="text-xs text-amber-700 dark:text-amber-400" role="status">{isAr ? 'توجد حصص في هذا اليوم؛ راجعها قبل إضافة حصة أخرى.' : 'Sessions already exist on this day; review them before adding another.'}</p>}
+            <div>
+              <p className="text-xs font-bold mb-1">{isAr ? 'مدة سريعة (بالدقائق)' : 'Quick duration (minutes)'}</p>
+              <div className="flex flex-wrap gap-2">{[45,60,75,90].map(minutes => (
+                <button key={minutes} type="button" aria-pressed={form.durationMinutes === minutes} disabled={saving} onClick={() => setForm(prev => ({...prev, durationMinutes:minutes}))} className={`px-3 py-2 rounded-lg border text-sm ${form.durationMinutes === minutes ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 dark:border-slate-700'}`}>{minutes}</button>
+              ))}</div>
+            </div>
+          </section>
+        )}
+        {duplicate && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{isAr ? 'توجد حصة مطابقة للفئة والتاريخ والعنوان والمدة. راجع سجل الحصص.' : 'An identical team, date, title and duration is already recorded. Review your sessions.'}</p>}
         <Field label={t.objectives}>
           <textarea
             value={form.objectives}
@@ -822,7 +861,7 @@ function TrainingForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          <SaveButton loading={saving} disabled={duplicate || !selectedTeam}>{t.save}</SaveButton>
         </div>
       </form>
     </Modal>
