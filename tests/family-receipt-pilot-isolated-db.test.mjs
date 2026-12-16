@@ -24,6 +24,7 @@ test('pilot admission defaults off, isolates families and keeps the review queue
    insert into public.parents values ('a','${a}','active'),('b','${b}','active');
   `);
   await db.exec(await readFile(new URL('../supabase/migrations/20261216103800_gate_family_receipt_single_family_pilot.sql',import.meta.url),'utf8'));
+  await db.exec(await readFile(new URL('../supabase/migrations/20261216111000_allow_family_receipts_for_eligible_families.sql',import.meta.url),'utf8'));
   const identify = uid => db.query("select set_config('test.user_id',$1,false)",[uid]);
   const allowed = async () => (await db.query('select public.family_receipt_pilot_eligible() as ok')).rows[0].ok;
   const upload = (uid, ns='family', bucket='payment-proofs') => db.query('insert into storage.objects values ($1,$2)',[bucket,`${uid}/${ns}/proof.pdf`]);
@@ -64,6 +65,23 @@ test('pilot admission defaults off, isolates families and keeps the review queue
   await db.exec("update public.parents set status='inactive' where id='a'; update internal.family_receipt_pilot set enabled=true;");
   await identify(a);
   assert.equal(await allowed(),false);
+  await denied(() => receipt(a));
+  await db.exec("update internal.family_receipt_pilot set parent_id=null,allow_all_active_families=true;");
+  assert.equal(await allowed(),false,'Inactive family stays ineligible when mode is general');
+  await denied(() => receipt(a));
+  await identify(b);
+  assert.equal(await allowed(),true,'Another active family is eligible without a selection');
+  await db.exec('set role authenticated');
+  await upload(b);
+  await db.exec('reset role');
+  await receipt(b);
+  await db.exec("update public.parents set status='active' where id='a'");
+  await identify(a);
+  assert.equal(await allowed(),true);
+  await receipt(a);
+  await assert.rejects(() => db.exec("update internal.family_receipt_pilot set parent_id='a'"),{code:'23514'});
+  await db.exec('update internal.family_receipt_pilot set enabled=false');
+  assert.equal(await allowed(),false,'Pause still applies when all active families are selected');
   await denied(() => receipt(a));
  } finally {
   await db.close();
