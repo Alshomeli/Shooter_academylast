@@ -54,7 +54,7 @@ await insert('players',playerIds.map((id,i)=>({
  id,name:'Local Child '+i,birth_date:'2015-01-01',joined_date:'2026-10-01',parent_id:parentId,team_id:null,status:'inactive',jersey_number:0
 })));
 await insert('subscriptions',subIds.map((id,i)=>({
- id,player_id:playerIds[i],start_date:periodStart,end_date:periodEnd,status:'unpaid',amount:i===0?25:20
+ id,player_id:playerIds[i],start_date:periodStart,end_date:periodEnd,status:'unpaid',amount:i===0?26:20
 })));
 await insert('staff',{id:'family-manager-'+token,name:'Local Manager',email:'family-manager-'+token+'@example.invalid',
  role:'manager',status:'active',joined_date:'2026-01-01',user_id:manager.id});
@@ -88,12 +88,12 @@ try {
  await p.getByRole('button',{name:'Later',exact:true}).click();
  await p.getByRole('button',{name:'Skip',exact:true}).click();
  await p.getByRole('button',{name:'Preview shared receipt (beta)'}).click();
- await p.getByText('2 subscriptions — 45.000 BHD',{exact:true}).waitFor();
+ await p.getByText('2 subscriptions — 46.000 BHD',{exact:true}).waitFor();
  await p.getByLabel('Transfer date',{exact:true}).fill(periodStart);
  await p.locator('input[type=file]:visible').setInputFiles(pay());
  await p.getByRole('button',{name:'Submit receipt for manager review',exact:true}).click();
  await p.getByText('Receipt sent for manager review.',{exact:true}).waitFor();
- const first=await state(); assert.equal(first.status,'pending'); assert.equal(Number(first.expected_amount),45);
+ const first=await state(); assert.equal(first.status,'pending'); assert.equal(Number(first.expected_amount),46);
  assert.ok((await getSubs()).every(x=>x.status==='unpaid'));
  assert.equal((await a.client.storage.from('payment-proofs').download(first.proof_path)).error,null);
  assert.ok((await other.client.storage.from('payment-proofs').download(first.proof_path)).error);
@@ -101,10 +101,14 @@ try {
  const managerPage=await open('manager',manager);
  const proofs=()=>managerPage.getByRole('button',{name:/Payment proofs/}).click();
  await proofs();
- await managerPage.getByText('Family receipt — 45.000 BHD',{exact:true}).waitFor();
- await managerPage.getByLabel('Family receipt review reason').fill('Please upload a clearer synthetic receipt');
- await managerPage.getByRole('button',{name:'Request correction',exact:true}).click();
- await managerPage.getByText(/· needs_info/).waitFor();
+ const card=managerPage.getByText('Family receipt — 46.000 BHD',{exact:true}).locator('..');
+ await card.waitFor();
+ assert.equal(await card.count(),1,'Unique synthetic receipt card');
+ const requestFor=(name)=>managerPage.waitForRequest(req=>new URL(req.url()).pathname==='/rest/v1/rpc/'+name && req.method()==='POST');
+ await card.getByLabel('Family receipt review reason').fill('Please upload a clearer synthetic receipt');
+ const [reviewRequest]=await Promise.all([requestFor('review_family_payment_receipt'),card.getByRole('button',{name:'Request correction',exact:true}).click()]);
+ assert.equal(reviewRequest.postDataJSON().p_receipt_id, first.id);
+ await card.getByText(/· needs_info/).waitFor();
  assert.equal((await state()).status,'needs_info');
  await p.reload();
  await p.getByRole('button',{name:'Upload a correction for this receipt'}).click();
@@ -114,18 +118,19 @@ try {
  await p.getByText('Receipt sent for manager review.',{exact:true}).waitFor();
  const revised=await state();assert.equal(revised.id,first.id);assert.equal(revised.status,'pending');assert.notEqual(revised.proof_path,first.proof_path);
  await managerPage.reload();await proofs();
- await managerPage.getByLabel('Bank-verified amount').fill('44');
- await managerPage.getByRole('button',{name:'Approve verified transfer',exact:true}).click();
+ await card.getByLabel('Bank-verified amount').fill('44');
+ await card.getByRole('button',{name:'Approve verified transfer',exact:true}).click();
  await managerPage.getByRole('alert').waitFor();
  assert.ok((await getSubs()).every(x=>x.status==='unpaid'));
- await managerPage.getByLabel('Bank-verified amount').fill('45');
- await managerPage.getByRole('button',{name:'Approve verified transfer',exact:true}).click();
- await managerPage.getByText(/· approved/).waitFor();
- assert.equal(await managerPage.getByRole('button',{name:'Approve verified transfer',exact:true}).count(),0);
+ await card.getByLabel('Bank-verified amount').fill('46');
+ const [approvalRequest]=await Promise.all([requestFor('approve_family_payment_receipt'),card.getByRole('button',{name:'Approve verified transfer',exact:true}).click()]);
+ assert.equal(approvalRequest.postDataJSON().p_receipt_id, first.id);
+ await card.getByText(/· approved/).waitFor();
+ assert.equal(await card.getByRole('button',{name:'Approve verified transfer',exact:true}).count(),0);
  assert.ok((await getSubs()).every(x=>x.status==='paid'));
  const tx=await admin.from('transactions').select('subscription_id,amount').in('subscription_id',subIds);
  assert.equal(tx.error,null);assert.equal(tx.data.length,2);assert.equal(new Set(tx.data.map(x=>x.subscription_id)).size,2);
- assert.equal(tx.data.reduce((sum,x)=>sum+Number(x.amount),0),45);
+ assert.equal(tx.data.reduce((sum,x)=>sum+Number(x.amount),0),46);
  const active=await admin.from('players').select('id,status,team_id').in('id',playerIds);
  assert.equal(active.error,null);assert.equal(active.data.length,2);assert.ok(active.data.every(x=>x.status==='active'&&x.team_id===birthTeamId));
  await p.reload();
