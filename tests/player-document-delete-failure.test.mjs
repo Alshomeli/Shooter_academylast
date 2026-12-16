@@ -9,6 +9,7 @@ function fixture(overrides = {}) {
   const deps = {
     findDocument: async () => row,
     directCoachId: async () => coach.id,
+    ownsFamilyUpload: async () => false,
     isUnlinkedLegacyFile: async () => false,
     findPromotedRegistrationLink: async () => null,
     removeObject: async () => { calls.push("storage"); },
@@ -43,7 +44,7 @@ test("metadata failure can be retried after confirmed object absence", async () 
 test("404 is not accepted if object still exists", async()=>{
   await assert.rejects(()=>removeObjectIdempotently(async()=>{throw {statusCode:404}},async()=>true));
 });
-test("only an active manager or the player's direct team coach can delete",async()=>{
+test("role alone cannot grant family deletion or extend staff privileges",async()=>{
   for(const staff of [null,{...coach,coachKind:"assistant"},{...coach,coachKind:"goalkeeper"},
     {...coach,status:"inactive"},{...manager,status:"inactive"},
     ...["parent","accountant","receptionist"].map(role=>({...manager,role}))]){
@@ -86,4 +87,28 @@ test("promoted registration path requires matching application and child linkage
   deps.findPromotedRegistrationLink=async()=>link;
   assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,200);
   assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
+});
+
+test("family removal checks the exact file, including approved registration uploads", async () => {
+  const family={id:"parent",role:"parent",status:"active"};
+  const a="11111111-1111-1111-1111-111111111111", c="22222222-2222-2222-2222-222222222222";
+  const promoted={...row,file_path:"applications/"+a+"/"+c+"/33333333-3333-3333-3333-333333333333.jpg"};
+  const link={applicationId:a,childId:c,approvedPlayerId:row.player_id,linkedChildId:c,linkedChildApplicationId:a,linkedChildApprovedPlayerId:row.player_id};
+  for(const file of [row,promoted]) {
+    for(const owned of [false,true]) {
+      const {calls,deps}=fixture({findDocument:async()=>file,findPromotedRegistrationLink:async()=>link,
+        ownsFamilyUpload:async actual=>{assert.deepEqual(actual,file);return owned;}});
+      assert.equal((await deletePlayerDocument(file.id,family,deps)).status,owned?200:403);
+      assert.deepEqual(calls,owned?["storage","metadata"]:[]);
+    }
+  }
+  const {calls,deps}=fixture({ownsFamilyUpload:async()=>true});
+  assert.equal((await deletePlayerDocument(row.id,{...family,status:"inactive"},deps)).status,403);
+  deps.findDocument=async()=>promoted;
+  deps.isUnlinkedLegacyFile=async()=>true;
+  assert.equal((await deletePlayerDocument(row.id,family,deps)).status,403);
+  deps.findDocument=async()=>row;
+  deps.ownsFamilyUpload=async()=>{throw Error("unavailable")};
+  assert.equal((await deletePlayerDocument(row.id,family,deps)).status,500);
+  assert.deepEqual(calls,[]);
 });

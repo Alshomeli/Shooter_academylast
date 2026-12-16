@@ -249,6 +249,7 @@ export interface PaymentProof {
 }
 
 export interface PlayerDocument {
+  canDeleteOwnUpload?: boolean;
   id: string;
   playerId?: string;
   fileName: string;

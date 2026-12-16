@@ -5,7 +5,7 @@ import {
   FileText, Star, TrendingUp,
 } from 'lucide-react';
 import { evaluationFrameworkScores } from '@/lib/evaluation-scores';
-import type { Player, Parent, Team, Lang, Role, Staff, PlayerEvaluation } from '@/types';
+import type { Player, Parent, Team, Lang, Role, CurrentUser, PlayerEvaluation } from '@/types';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, FormField, FormError, SaveButton, inputCls } from '@/components/ui';
 import { tr, positionLabel } from '@/lib/i18n';
 import { ContactLinks } from '@/components/ContactLinks';
@@ -15,7 +15,7 @@ import { validateRequired, validatePhone, validateEmail, validateNumber, validat
 import { db } from '@/lib/store';
 
 interface PlayersProps {
-  staffMember?: Staff;
+  account: CurrentUser | null;
   players: Player[];
   parents: Parent[];
   teams: Team[];
@@ -36,7 +36,7 @@ const POSITION_COLORS: Record<string, 'red' | 'blue' | 'emerald' | 'amber'> = {
   'مهاجم': 'red',
 };
 
-export function Players({ staffMember, players, parents, teams, evaluations, onPlayersChange, onRefresh, activeRole, lang }: PlayersProps) {
+export function Players({ account, players, parents, teams, evaluations, onPlayersChange, onRefresh, activeRole, lang }: PlayersProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
@@ -50,9 +50,9 @@ export function Players({ staffMember, players, parents, teams, evaluations, onP
   // Re-resolve the selection after a transfer or permission refresh.
   const viewPlayer = players.find(player => player.id === viewPlayerId);
   const viewTeam = teams.find(team => team.id === viewPlayer?.teamId);
-  const canDeleteFiles = staffMember?.status === 'active' && staffMember.role === activeRole &&
-    (activeRole === 'manager' || (activeRole === 'coach' && staffMember.coachKind === 'team' &&
-      viewTeam?.categoryKind === 'team' && viewTeam.status === 'active' && viewTeam.coachId === staffMember.id));
+  const canDeleteFiles = account?.role === activeRole && !account.accountDisabled && !account.registrationOnly &&
+    (activeRole === 'manager' || (activeRole === 'coach' && account.coachKind === 'team' &&
+      viewTeam?.categoryKind === 'team' && viewTeam.status === 'active' && viewTeam.coachId === account.id));
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
@@ -250,7 +250,9 @@ export function Players({ staffMember, players, parents, teams, evaluations, onP
       {/* View modal */}
       {viewPlayer && (
         <Modal open onClose={() => setViewPlayerId(null)} title={isAr ? 'ملف اللاعب' : 'Player Profile'} size="lg">
-          <PlayerDetail key={viewPlayer.id} canDeleteFiles={canDeleteFiles} photoUrl={photoMap[viewPlayer.id]} player={viewPlayer} team={viewTeam} evaluations={evaluations ?? []} lang={lang} />
+          <PlayerDetail key={viewPlayer.id} canDeleteFiles={canDeleteFiles}
+            onPhotoChange={url => setPhotoMap(previous => ({ ...previous, [viewPlayer.id]: url }))}
+            photoUrl={photoMap[viewPlayer.id]} player={viewPlayer} team={viewTeam} evaluations={evaluations ?? []} lang={lang} />
         </Modal>
       )}
 
@@ -406,7 +408,7 @@ function PlayerForm({ player, parents, teams, players, activeRole, onSave, onClo
   );
 }
 
-function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFiles }: { canDeleteFiles: boolean; photoUrl?: string; player: Player; team?: Team; evaluations: PlayerEvaluation[]; lang: Lang }) {
+function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFiles, onPhotoChange }: { onPhotoChange: (url: string) => void; canDeleteFiles: boolean; photoUrl?: string; player: Player; team?: Team; evaluations: PlayerEvaluation[]; lang: Lang }) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
@@ -468,7 +470,7 @@ function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFile
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
-            <DocumentUpload canDelete={canDeleteFiles} playerId={player.id} category="photo" lang={lang} label={isAr ? 'صور اللاعب' : 'Player photos'} />
+            <DocumentUpload onPhotoChange={onPhotoChange} canDelete={canDeleteFiles} playerId={player.id} category="photo" lang={lang} label={isAr ? 'صور اللاعب' : 'Player photos'} />
           </div>
           <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
             <DocumentUpload canDelete={canDeleteFiles} playerId={player.id} category="document" lang={lang} label={isAr ? 'مستندات PDF / PNG' : 'PDF / PNG documents'} />

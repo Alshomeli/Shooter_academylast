@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Upload, FileText, Image as ImageIcon, Trash2, Download,
@@ -13,6 +14,7 @@ import type { Lang } from '@/types';
 
 interface DocumentUploadProps {
   canDelete: boolean;
+  onPhotoChange?: (url: string) => void;
   playerId: string;
   category: 'photo' | 'document';
   lang: Lang;
@@ -20,7 +22,7 @@ interface DocumentUploadProps {
   compact?: boolean;
 }
 
-export function DocumentUpload({ canDelete, playerId, category, lang, label, compact }: DocumentUploadProps) {
+export function DocumentUpload({ canDelete, onPhotoChange, playerId, category, lang, label, compact }: DocumentUploadProps) {
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -33,8 +35,10 @@ export function DocumentUpload({ canDelete, playerId, category, lang, label, com
 
   const load = useCallback(async () => {
     setLoading(true);
-    setFiles(await fetchPlayerFiles(playerId, category));
+    const next = await fetchPlayerFiles(playerId, category);
+    setFiles(next);
     setLoading(false);
+    return next;
   }, [playerId, category]);
 
   useEffect(() => { void load(); }, [load]);
@@ -47,7 +51,8 @@ export function DocumentUpload({ canDelete, playerId, category, lang, label, com
       for (const file of Array.from(fileList)) {
         await uploadPlayerFile(playerId, file, category);
       }
-      await load();
+      const next = await load();
+      onPhotoChange?.(next[0]?.publicUrl ?? '');
     } catch (err) {
       const message = err instanceof UploadError ? err.message : 'Upload error';
       setError(uploadErrorCopy(message, lang));
@@ -62,7 +67,9 @@ export function DocumentUpload({ canDelete, playerId, category, lang, label, com
     setError('');
     try {
       await deletePlayerFile(deleteTarget);
-      setFiles((previous) => previous.filter((file) => file.id !== deleteTarget.id));
+      const remaining = files.filter(file => file.id !== deleteTarget.id);
+      setFiles(remaining);
+      onPhotoChange?.(remaining[0]?.publicUrl ?? '');
       setDeleteTarget(null);
     } catch (err) {
       const message = err instanceof UploadError ? err.message : 'Delete error';
@@ -135,21 +142,21 @@ export function DocumentUpload({ canDelete, playerId, category, lang, label, com
       ) : files.length === 0 ? (
         <p className="text-center text-[11px] text-slate-400 py-2">{copy.empty}</p>
       ) : (
-        <div className={isPhoto && !compact ? 'grid grid-cols-3 gap-2' : 'space-y-2'}>
+        <div className={isPhoto && !compact ? 'grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-2' : 'space-y-2'}>
           {files.map((file) => (
             <FileCard key={file.id} file={file} isPhoto={isPhoto} onDelete={canDelete ? () => setDeleteTarget(file) : undefined} compact={compact} lang={lang} />
           ))}
         </div>
       )}
-      <ConfirmDialog
-        open={canDelete && !!deleteTarget}
+      {canDelete && deleteTarget && createPortal(<ConfirmDialog
+        open
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title={copy.deleteTitle}
         message={copy.deleteMessage(deleteTarget?.fileName ?? '')}
         confirmLabel={copy.delete}
         cancelLabel={copy.cancel}
-      />
+      />, document.body)}
     </div>
   );
 }
@@ -165,14 +172,14 @@ function FileCard({ file, isPhoto, onDelete, compact, lang }: {
   const copy = documentUploadCopy(lang, isPhoto ? 'photo' : 'document');
   if (isPhoto && !compact) {
     return (
-      <div className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 aspect-square">
-        <img src={file.publicUrl} alt={file.fileName} className="w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition flex items-center justify-center gap-2">
+      <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700">
+        <img src={file.publicUrl} alt={file.fileName} className="w-full aspect-square object-contain bg-slate-100 dark:bg-slate-950" />
+        <div className="flex flex-wrap p-1 items-center justify-center gap-1">
           <a href={file.publicUrl} download={file.fileName} className="p-2 rounded-lg bg-white/90 text-slate-700 hover:bg-white transition cursor-pointer" title={copy.download} aria-label={copy.download}>
             <Download className="h-3.5 w-3.5" />
           </a>
-          {onDelete && <button type="button" onClick={onDelete} className="p-2 rounded-lg bg-red-500 text-white hover:bg-red-600 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
-            <Trash2 className="h-3.5 w-3.5" />
+          {onDelete && <button type="button" onClick={onDelete} className="inline-flex items-center gap-1 p-2 rounded-lg text-xs font-bold bg-red-600 text-white hover:bg-red-700 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
+            <Trash2 className="h-3.5 w-3.5" />{copy.delete}
           </button>}
         </div>
       </div>
@@ -190,8 +197,8 @@ function FileCard({ file, isPhoto, onDelete, compact, lang }: {
       <a href={file.publicUrl} download={file.fileName} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer" title={copy.download} aria-label={copy.download}>
         <Download className="h-3.5 w-3.5" />
       </a>
-      {onDelete && <button type="button" onClick={onDelete} className="p-1.5 rounded-lg text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
-        <Trash2 className="h-3.5 w-3.5" />
+      {onDelete && <button type="button" onClick={onDelete} className="inline-flex shrink-0 items-center gap-1 p-2 rounded-lg text-xs font-bold text-red-700 bg-red-50 hover:bg-red-100 dark:bg-red-950 dark:text-red-300 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
+        <Trash2 className="h-3.5 w-3.5" />{copy.delete}
       </button>}
     </div>
   );
