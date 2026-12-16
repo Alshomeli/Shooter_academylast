@@ -373,6 +373,14 @@ function BatchAttendanceForm({
     });
   };
 
+  const markRemainingPresent = () => {
+    setMarks(prev => {
+      const next = {...prev};
+      teamPlayers.forEach(player => { if (!next[player.id]) next[player.id] = 'present'; });
+      return next;
+    });
+  };
+
   const handleSave = async () => {
     const records: Omit<Attendance, 'id'>[] = teamPlayers
       .filter((p) => marks[p.id])
@@ -426,6 +434,7 @@ function BatchAttendanceForm({
               value={sessionId}
               onChange={(e) => {
                 const selected = availableSessions.find((s) => s.id === e.target.value);
+                if (e.target.value !== sessionId) setMarks({});
                 setSessionId(e.target.value);
                 if (selected) { setSessionType(selected.type); setSessionDate(selected.date); }
               }}
@@ -455,6 +464,10 @@ function BatchAttendanceForm({
             {/* Quick actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
               <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={markRemainingPresent} disabled={!sessionId || saving || markedCount === teamPlayers.length}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold bg-brand-600 text-white disabled:opacity-50">
+                  <Check className="h-3.5 w-3.5" /> {isAr ? 'الباقون حاضرون' : 'Mark remaining present'} ({teamPlayers.length - markedCount})
+                </button>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{isAr ? 'تعيين الكل:' : 'Mark all:'}</span>
                 <button
                   onClick={() => markAll('present')}
