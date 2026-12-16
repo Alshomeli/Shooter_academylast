@@ -78,6 +78,24 @@ try{
   assert(missing.error,'Object still downloadable after CDN invalidation window');
   registered=false;uploaded=false;
   console.log('PASS manager deletes exact synthetic object and metadata');
+
+ // Explicitly authorized legacy test fixture; never target production.
+ const legacyId='f1749e0b-5d84-4014-a447-44fe65650bca';
+ const legacyPlayer='player-8b43bfa0-e7cb-4edb-99cf-7727e34472d7';
+ const legacyPath='applications/8ae44a74-6122-427e-8540-b6add1bdfb33/b95b9e54-9a97-4e37-ad3a-4001264c681b/c7266b34-e7b1-4494-a6df-864c45893f8a.webp';
+ const legacy=await manager.client.from('player_documents').select('id,player_id,file_path').eq('id',legacyId).single();
+ assert(!legacy.error && legacy.data.player_id===legacyPlayer && legacy.data.file_path===legacyPath,'Legacy fixture mismatch; abort');
+ assert(!(await bucket.download(legacyPath)).error,'Legacy download failed');
+ console.log('PASS legacy fixture download');
+ const response=await fetch(url+'/functions/v1/delete-player-file',{method:'POST',redirect:'error',headers:{apikey:key,Authorization:'Bearer '+manager.token,'Content-Type':'application/json'},body:JSON.stringify({documentId:legacyId}),signal:AbortSignal.timeout(20000)});
+ assert.equal(response.status,200);assert.equal((await response.json()).success,true);
+ const remaining=await manager.client.from('player_documents').select('id').eq('id',legacyId).maybeSingle();
+ assert(!remaining.error&&remaining.data===null,'Legacy metadata remains');
+ const folder=legacyPath.slice(0,legacyPath.lastIndexOf('/')),filename=legacyPath.split('/').pop();
+ const objects=await bucket.list(folder,{search:filename});
+ assert(!objects.error&&!objects.data.some(x=>x.name===filename),'Legacy object remains');
+ console.log('PASS legacy object and metadata deletion');
+
 }finally{
   if(registered){const r=await remove(manager.token);assert(r.status===200||r.status===404,'Fixture cleanup failed');}
   else if(uploaded){const r=await bucket.remove([path]);assert(!r.error,'Fixture cleanup failed');}
