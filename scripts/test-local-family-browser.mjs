@@ -84,6 +84,8 @@ try {
  async function state(){const {data,error}=await admin.from('family_payment_receipts').select('id,status,proof_path,expected_amount').eq('parent_user_id',a.id).single();if(error)throw Error(error.message);return data;}
  async function getSubs(){const {data,error}=await admin.from('subscriptions').select('id,status').in('id',subIds);assert.equal(error,null);assert.equal(data.length,2);return data;}
  const p=await open('parent',a);
+ // First-time parent can defer the separate individual-payment prompt.
+ await p.getByRole('button',{name:'Later',exact:true}).click();
  await p.getByRole('button',{name:'Skip',exact:true}).click();
  await p.getByRole('button',{name:'Preview shared receipt (beta)'}).click();
  await p.getByText('2 subscriptions — 45.000 BHD',{exact:true}).waitFor();
@@ -133,4 +135,11 @@ try {
  await p.getByText('Paid',{exact:true}).first().waitFor();
  assert.deepEqual(errors,[]);
  console.log('PASS real browser + local Supabase: same receipt corrected, wrong bank amount blocked, both siblings active and paid, distinct ledger lines, no production');
+} catch (error) {
+ for (const context of browser?.contexts() ?? []) for (const page of context.pages()) {
+  const alerts = await page.getByRole('alert').allTextContents().catch(()=>[]);
+  const dialogs = await page.getByRole('dialog').allTextContents().catch(()=>[]);
+  console.error('Local fixture UI:', JSON.stringify({alerts,dialogs}).slice(0,900));
+ }
+ throw error;
 } finally {await browser?.close();server.kill();}
