@@ -32,6 +32,8 @@ export function ParentPortal({ user, players, subscriptions, attendance, evaluat
   const [registrationBusy, setRegistrationBusy] = useState(false);
   const [editor, setEditor] = useState<RegistrationApplication | 'new' | null>(openRegistration ? 'new' : null);
   const [selectedPlayerId, setSelectedPlayerId] = useState(players[0]?.id || '');
+  const [panel, setPanel] = useState<'overview'|'payments'|'attendance'|'evaluations'|'documents'|'requests'|'all'>('overview');
+  const showPanel = (id: typeof panel) => panel === 'all' || panel === id;
   const [paymentProofs, setPaymentProofs] = useState<PaymentProof[]>([]);
   const [playerDocuments, setPlayerDocuments] = useState<PlayerDocument[]>([]);
   const [photoUrls, setPhotoUrls] = useState<Record<string,string>>({});
@@ -106,6 +108,23 @@ export function ParentPortal({ user, players, subscriptions, attendance, evaluat
       {error && <p role="alert" className="text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
       <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-wider text-brand-600 dark:text-brand-400">{text('المتابعة العائلية', 'Family overview')}</p><h2 className="mt-1 text-xl font-black">{text('أبنائي', 'My children')}</h2><p className="mt-1 text-sm text-slate-500">{players.length ? text('اختر لاعبًا لعرض الحضور والاشتراكات والتقييمات', 'Select a player to view attendance, subscriptions, and evaluations') : text('ستظهر بيانات الأبناء هنا بعد اعتماد الطلب وربط الحساب.', 'Your children will appear here after the academy approves the application and links your account.')}</p></div><button disabled={!ready} onClick={() => setEditor('new')} className="flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-500 disabled:opacity-50"><Plus className="h-4 w-4" />{text('طلب تسجيل أبناء', 'Register children')}</button></div>
       {!players.length && <p className="text-slate-500">{text('ستظهر بيانات الأبناء هنا بعد اعتماد الطلب وربط الحساب.', 'Your children will appear here after the academy approves the application and links your account.')}</p>}
+      <section aria-label={text('الخدمات السريعة','Quick services')} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-black text-base">{text('ماذا تريد أن تفعل؟','What would you like to do?')}</h2>
+          <button type="button" onClick={()=>setPanel(panel==='all'?'overview':'all')} aria-pressed={panel==='all'} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-bold">{panel==='all'?text('الواجهة السريعة','Quick view'):text('عرض جميع التفاصيل','Show all details')}</button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <button type="button" disabled={!ready} onClick={()=>setEditor('new')} className="min-h-16 rounded-xl border border-brand-300 dark:border-brand-800 p-3 font-bold text-sm text-start flex gap-2 items-center disabled:opacity-50"><Plus className="h-5 w-5 text-brand-600 shrink-0"/>{text('تسجيل لاعب جديد','Register a player')}</button>
+          {([
+            {id:'payments',icon:CreditCard,label:text('الاشتراكات ورفع الإيصال','Subscriptions and receipts')},
+            {id:'attendance',icon:CalendarCheck2,label:text('حضور وغياب أبنائي','Attendance')},
+            {id:'evaluations',icon:Star,label:text('تقييمات اللاعبين','Player evaluations')},
+            {id:'documents',icon:FileText,label:text('ملفات اللاعب','Player documents')},
+            {id:'requests',icon:Clipboard,label:text('متابعة طلبات التسجيل','Registration requests')},
+          ] as const).map(item=><button key={item.id} type="button" disabled={item.id!=='requests'&&!players.length} onClick={()=>setPanel(item.id)} aria-pressed={panel===item.id} className={`min-h-16 rounded-xl border p-3 text-sm font-bold text-start flex gap-2 items-center disabled:opacity-40 ${panel===item.id?'bg-brand-600 text-white border-brand-600':'border-slate-200 dark:border-slate-700'}`}><item.icon className="h-5 w-5 shrink-0"/>{item.label}</button>)}
+        </div>
+        {panel!=='overview'&&panel!=='all'&&<button type="button" onClick={()=>setPanel('overview')} className="text-sm font-bold text-brand-700 dark:text-brand-400">{text('العودة للخدمات السريعة','Back to quick services')}</button>}
+      </section>
       {players.length > 0 && <div className="grid lg:grid-cols-[260px_1fr] gap-5">
         <aside className="space-y-3"><div className="flex items-center justify-between px-1"><span className="text-xs font-black text-slate-500">{text('اللاعبون', 'Players')}</span><span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-black text-slate-500 shadow-sm dark:bg-slate-900">{players.length}</span></div>
           {players.map((player) => <button key={player.id} onClick={() => setSelectedPlayerId(player.id)} className={`group w-full text-start rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${selectedPlayer?.id === player.id ? 'border-brand-500 bg-brand-50 shadow-md shadow-brand-900/10 dark:bg-brand-950/20' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}`}>
@@ -123,8 +142,9 @@ export function ParentPortal({ user, players, subscriptions, attendance, evaluat
             </div></div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
+          {showPanel('payments') && <><div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
             <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-brand-600"/><h3 className="font-black">{text('الاشتراكات والمدفوعات','Subscriptions & payments')}</h3></div>
+            {playerSubscriptions.length===0&&<p className="text-sm text-slate-500">{text('لا توجد اشتراكات لهذا اللاعب حتى الآن.','No subscriptions for this player yet.')}</p>}
             {playerSubscriptions.map((sub) => {
               const relatedProofs = paymentProofs.filter((p) => p.subscriptionId === sub.id).sort((a,b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
               const proof = relatedProofs.find((p) => ['pending','needs_info','approved'].includes(p.status));
@@ -143,24 +163,28 @@ export function ParentPortal({ user, players, subscriptions, attendance, evaluat
             {approvedPayments.length===0?<p className="text-sm text-slate-500 py-3">{text('لا توجد مدفوعات معتمدة حتى الآن.','No approved payments yet.')}</p>:approvedPayments.map(sub=><div key={sub.id} className="border-t dark:border-slate-700 pt-3 flex items-center justify-between gap-3"><div><p className="font-bold text-sm">{planLabel(sub.planType,lang)}</p><p className="text-xs text-slate-500" dir="ltr">{sub.startDate} — {sub.endDate}</p></div><div className="text-end"><p className="font-black text-brand-600">{sub.amount} {text('د.ب','BHD')}</p><Badge color="green">{text('مدفوع','Paid')}</Badge>{(()=>{const approved=paymentProofs.find(p=>p.subscriptionId===sub.id&&p.status==='approved'&&p.receiptNumber);return approved?<button onClick={()=>printReceipt(approved,sub)} className="mt-2 flex items-center gap-1 text-xs font-bold text-blue-600"><Printer className="h-3.5 w-3.5"/>{text('الإيصال','Receipt')} SA-{String(approved.receiptNumber).padStart(6,'0')}</button>:null})()}</div></div>)}
           </div>
 
-          {selectedDocuments.length > 0 && <div className="bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3">
+          </>}
+          {showPanel('documents') && selectedDocuments.length === 0 && <p className="rounded-xl p-4 bg-white dark:bg-slate-900 text-sm text-slate-500">{text('لا توجد ملفات متاحة لهذا اللاعب.','No documents available for this player.')}</p>}
+          {showPanel('documents') && selectedDocuments.length > 0 && <div className="bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3">
             <h3 className="font-black">{text('مستندات اللاعب','Player documents')}</h3>
             {selectedDocuments.map(d=><button key={d.id} onClick={async()=>window.open(await db.getPlayerDocumentUrl(d.filePath),'_blank','noopener,noreferrer')} className="w-full flex justify-between gap-3 border-t dark:border-slate-700 pt-3 text-sm"><span className="font-bold">{d.fileName}</span><span className="text-brand-600">{text('عرض','View')}</span></button>)}
           </div>}
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
+          {showPanel('attendance') && <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
             <div className="flex items-center gap-2"><CalendarCheck2 className="h-5 w-5 text-brand-600"/><div><h3 className="font-black">{text('آخر سجلات الحضور','Recent attendance')}</h3><p className="text-xs text-slate-500">{text('آخر الأنشطة المسجلة للاعب','Latest recorded player sessions')}</p></div></div>
             {playerAttendance.length===0?<p className="text-sm text-slate-500 py-3">{text('لا يوجد حضور مسجل حتى الآن.','No attendance has been recorded yet.')}</p>:[...playerAttendance].sort((a,b)=>b.sessionDate.localeCompare(a.sessionDate)).slice(0,5).map(a=><div key={a.id} className="border-t dark:border-slate-700 pt-3 flex items-center justify-between gap-3"><div><p className="font-bold text-sm">{a.sessionType==='match'?text('مباراة','Match'):text('تدريب','Training')}</p><p className="text-xs text-slate-500" dir="ltr">{a.sessionDate}</p></div><Badge color={a.status==='present'?'green':a.status==='absent'?'red':'amber'}>{a.status==='present'?text('حاضر','Present'):a.status==='absent'?text('غائب','Absent'):text('متأخر','Late')}</Badge></div>)}
-          </div>
+          </div>}
 
-          {playerEvaluations.length > 0 && <div className="bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3"><h3 className="font-black">{tr(lang).playerEvaluations}</h3>
+          {showPanel('evaluations') && playerEvaluations.length === 0 && <p className="rounded-xl p-4 bg-white dark:bg-slate-900 text-sm text-slate-500">{text('لا توجد تقييمات منشورة لهذا اللاعب حتى الآن.','No published evaluations for this player yet.')}</p>}
+          {showPanel('evaluations') && playerEvaluations.length > 0 && <div className="bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3"><h3 className="font-black">{tr(lang).playerEvaluations}</h3>
             {playerEvaluations.slice(0,5).map((ev)=><div key={ev.id} className="border-t dark:border-slate-700 pt-3"><div className="flex justify-between"><span className="text-xs text-slate-500">{ev.evaluationDate}</span>{ev.overallScore!=null&&<strong className="text-brand-600">{ev.overallScore.toFixed(1)}/5</strong>}</div>{ev.strengths&&<p className="text-sm mt-1">{ev.strengths}</p>}{ev.coachRecommendation&&<p className="text-xs text-blue-600 mt-1">{ev.coachRecommendation}</p>}</div>)}
           </div>}
         </section>}
       </div>}
-      <div className="flex items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">{text('الطلبات', 'Requests')}</p><h2 className="mt-1 text-xl font-black">{text('طلبات التسجيل', 'Registration applications')}</h2></div></div>
+      {(panel==='overview'||showPanel('requests')||!players.length)&&<><div className="flex items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">{text('الطلبات', 'Requests')}</p><h2 className="mt-1 text-xl font-black">{text('طلبات التسجيل', 'Registration applications')}</h2></div></div>
       {!ready && !error && <p role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
       {apps.map(app => <article key={app.id} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-2 shadow-sm"><div className="flex justify-between gap-3"><p className="font-bold">{app.children.map(c => c.fullName).join('، ')}</p><Badge>{statusLabel(app.status)}</Badge></div>{app.reviewNotes && <p className="text-sm text-amber-700">{app.reviewNotes}</p>}{['draft', 'needs_info'].includes(app.status) && <button className="text-brand-700 font-bold text-sm" onClick={() => setEditor(app)}>{text('استكمال الطلب', 'Continue application')}</button>}</article>)}
+      {ready&&apps.length===0&&<p className="text-sm text-slate-500">{text('لا توجد طلبات تسجيل حتى الآن.','No registration applications yet.')}</p>}</>}
       <Modal open={!!payingSubscription} closeDisabled={paymentBusy} onClose={() => { if(!paymentBusy){setPayingSubscription(null);setResubmittingProof(null);} }} title={text('إثبات دفع الاشتراك','Subscription payment proof')}>
         {payingSubscription && <div className="space-y-4">
           <div className="rounded-xl bg-brand-50 dark:bg-brand-950/20 p-4"><p className="text-sm text-slate-500">{text('المبلغ المطلوب','Amount due')}</p><p className="text-2xl font-black">{payingSubscription.amount} {text('د.ب','BHD')}</p></div>
