@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/ui';
 import { AIOperationsPanel } from '@/components/AIOperationsPanel';
 import { ChatGPTIntegrationStatus } from '@/components/ChatGPTIntegrationStatus';
 import { tr } from '@/lib/i18n';
-import { fetchAllPlayerFiles, type UploadedFile } from '@/lib/uploads';
+import { fetchDocumentedPlayerIds } from '@/lib/uploads';
 
 interface AICenterProps {
   players: Player[];
@@ -28,12 +28,12 @@ interface AICenterProps {
 export function AICenter({ players, subscriptions, transactions, matches, trainings, evaluations, activeRole, canShowMunqidh, lang, onRefresh }: AICenterProps) {
   const t = tr(lang);
   const openMunqidh = () => window.dispatchEvent(new Event('shooter:open-munqidh'));
-  const [documents, setDocuments] = useState<UploadedFile[]>([]);
+  const [documentedIds, setDocumentedIds] = useState<string[] | null>(null);
   useEffect(() => {
     let active = true;
-    setDocuments([]);
+    setDocumentedIds(null);
     if (activeRole === 'manager' || activeRole === 'receptionist') {
-      fetchAllPlayerFiles().then(files => { if (active) setDocuments(files); }).catch(() => { if (active) setDocuments([]); });
+      fetchDocumentedPlayerIds().then(ids => { if (active) setDocumentedIds(ids); }).catch(() => { if (active) setDocumentedIds(null); });
     }
     return () => { active = false; };
   }, [activeRole]);
@@ -43,7 +43,7 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
         {canShowMunqidh && <button type="button" onClick={openMunqidh} className="rounded-xl bg-teal-700 px-4 py-2 text-white">{lang === 'ar' ? 'المنقذ الذكي' : 'Smart Munqidh'}</button>}
       </PageHeader>
 
-      <AIInsights players={players} subscriptions={subscriptions} transactions={transactions} matches={matches} trainings={trainings} documents={documents} evaluations={evaluations} currency={t.currency} />
+      <AIInsights players={players} subscriptions={subscriptions} transactions={transactions} matches={matches} trainings={trainings} documentedIds={documentedIds} evaluations={evaluations} currency={t.currency} />
 
       <ChatGPTIntegrationStatus lang={lang} />
 
@@ -56,8 +56,8 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
   );
 }
 
-function AIInsights({ players, subscriptions, transactions, matches, trainings, documents, evaluations, currency }: {
-  players: Player[]; subscriptions: Subscription[]; transactions: Transaction[]; matches: Match[]; trainings: Training[]; documents: UploadedFile[]; evaluations: PlayerEvaluation[]; currency: string;
+function AIInsights({ players, subscriptions, transactions, matches, trainings, documentedIds, evaluations, currency }: {
+  players: Player[]; subscriptions: Subscription[]; transactions: Transaction[]; matches: Match[]; trainings: Training[]; documentedIds: string[] | null; evaluations: PlayerEvaluation[]; currency: string;
 }) {
   const insights = useMemo(() => {
     const net = transactions.filter((tx) => tx.type === 'revenue').reduce((s, tx) => s + tx.amount, 0) - transactions.filter((tx) => tx.type === 'expense').reduce((s, tx) => s + tx.amount, 0);
@@ -65,7 +65,8 @@ function AIInsights({ players, subscriptions, transactions, matches, trainings, 
     const collectionRate = totalSubs > 0 ? Math.round((subscriptions.filter((s) => s.status === 'paid').length / totalSubs) * 100) : 0;
     const completed = matches.filter((m) => m.result !== 'scheduled');
     const winRate = completed.length > 0 ? Math.round((matches.filter((m) => m.result === 'win').length / completed.length) * 100) : 0;
-    const withDocs = new Set(documents.map((d) => d.playerId)).size;
+    const covered = new Set(documentedIds);
+    const withDocs = players.filter(player => covered.has(player.id)).length;
     const docCoverage = players.length > 0 ? Math.round((withDocs / players.length) * 100) : 0;
     const published = evaluations.filter((ev) => ev.status === 'published');
     const byPlayer = new Map<string, PlayerEvaluation[]>();
@@ -84,11 +85,11 @@ function AIInsights({ players, subscriptions, transactions, matches, trainings, 
     else if (net > 0) alerts.push({ icon: CheckCircle2, text: `فائض مالي ${net.toLocaleString()} ${currency}`, level: 'success' });
     if (winRate >= 60 && completed.length > 0) alerts.push({ icon: Trophy, text: `معدل فوز ممتاز ${winRate}%`, level: 'success' });
     else if (winRate < 40 && completed.length > 0) alerts.push({ icon: AlertTriangle, text: `معدل الفوز منخفض ${winRate}%`, level: 'warning' });
-    if (players.length > 0 && docCoverage < 50) alerts.push({ icon: FileText, text: `${players.length - withDocs} لاعب بدون مستندات`, level: 'info' });
+    if (documentedIds !== null && players.length > 0 && docCoverage < 50) alerts.push({ icon: FileText, text: `${players.length - withDocs} لاعب بدون مستندات`, level: 'info' });
     if (reassessmentDue > 0) alerts.push({ icon: AlertTriangle, text: `${reassessmentDue} إعادة تقييم لاعب مستحقة`, level: 'warning' });
     if (trainings.length === 0) alerts.push({ icon: Lightbulb, text: 'لا توجد تدريبات مسجلة', level: 'info' });
     return { net, collectionRate, winRate, docCoverage, progressHistory, reassessmentDue, alerts };
-  }, [players, subscriptions, transactions, matches, trainings, documents, evaluations, currency]);
+  }, [players, subscriptions, transactions, matches, trainings, documentedIds, evaluations, currency]);
 
   const alertStyles = {
     warning: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/30 text-amber-700 dark:text-amber-400',
@@ -106,7 +107,7 @@ function AIInsights({ players, subscriptions, transactions, matches, trainings, 
         <InsightCard icon={TrendingUp} label="صافي الحركة المالية" value={`${insights.net >= 0 ? '+' : ''}${insights.net.toLocaleString()}`} unit={currency} color={insights.net >= 0 ? 'emerald' : 'red'} />
         <InsightCard icon={Target} label="نسبة الاشتراكات المدفوعة" value={`${insights.collectionRate}%`} color={insights.collectionRate >= 70 ? 'emerald' : 'amber'} />
         <InsightCard icon={Trophy} label="معدل الفوز" value={`${insights.winRate}%`} color={insights.winRate >= 50 ? 'emerald' : 'amber'} />
-        <InsightCard icon={FileText} label="تغطية المستندات" value={`${insights.docCoverage}%`} color={insights.docCoverage >= 70 ? 'emerald' : 'blue'} />
+        {documentedIds !== null && <InsightCard icon={FileText} label="تغطية المستندات" value={`${insights.docCoverage}%`} color={insights.docCoverage >= 70 ? 'emerald' : 'blue'} />}
         <InsightCard icon={TrendingUp} label="سجلات التطور" value={insights.progressHistory.toString()} color="blue" />
         <InsightCard icon={AlertTriangle} label="إعادة تقييم مستحقة" value={insights.reassessmentDue.toString()} color={insights.reassessmentDue > 0 ? 'amber' : 'emerald'} />
       </div>

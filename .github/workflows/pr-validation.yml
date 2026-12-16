@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/family-receipt-intake-no-merge-20261018
   pull_request:
     branches:
       - main
@@ -12,6 +11,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -33,17 +36,6 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Lint
-        run: npm run lint
-
+      # npm test already includes the isolated database and family payment suites.
       - name: Test
         run: npm test
-
-      - name: Isolated family payment PostgreSQL checks
-        run: npm run test:isolated
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Build
-        run: npm run build

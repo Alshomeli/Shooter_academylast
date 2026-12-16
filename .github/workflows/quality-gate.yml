@@ -2,9 +2,16 @@ name: Quality Gate
 
 on:
   push:
-    branches: [main, Staging-shooter, feature/family-receipt-intake-no-merge-20261018]
+    branches: [main, Staging-shooter]
   pull_request:
     branches: [main, Staging-shooter]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -19,5 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      # Main runs the test suite in PR validation. Staging has no separate test job.
+      - if: (github.base_ref || github.ref_name) == 'Staging-shooter'
+        run: npm test
       - run: npm run build

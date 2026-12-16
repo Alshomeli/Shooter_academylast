@@ -1,4 +1,6 @@
 export interface ActiveStaff {
+  id: string;
+  coachKind?: string;
   role: string;
   status: string;
 }
@@ -20,13 +22,15 @@ export interface PromotedRegistrationLink {
 }
 
 export interface DeleteDependencies {
+  directCoachId: (playerId: string) => Promise<string | null>;
   findDocument: (documentId: string) => Promise<PlayerDocument | null>;
   findPromotedRegistrationLink: (
     filePath: string,
     playerId: string,
   ) => Promise<PromotedRegistrationLink | null>;
+  isUnlinkedLegacyFile: (path: string, applicationId: string, childId: string) => Promise<boolean>;
   removeObject: (path: string) => Promise<void>;
-  deleteMetadata: (documentId: string) => Promise<void>;
+  deleteMetadata: (document: PlayerDocument) => Promise<void>;
 }
 
 export interface DeleteResult {
@@ -102,6 +106,7 @@ function registrationLinkMatches(
  * Delete one exact document object, then its metadata row. Ordinary player paths
  * retain their existing behavior. Registration paths are accepted only when the
  * database proves the exact source document, application, child, and player link.
+ * Only a manager can remove an orphaned legacy file with no remaining source.
  * Storage must succeed first so retries remain safe.
  */
 export async function deletePlayerDocument(
@@ -112,8 +117,10 @@ export async function deletePlayerDocument(
   if (typeof documentId !== 'string' || !documentId.trim()) {
     return { status: 400, body: { error: 'documentId is required' } };
   }
-  if (!staff || staff.status !== 'active' || staff.role !== 'manager') {
-    return { status: 403, body: { error: 'Only an active manager may delete player files' } };
+  const denied = { status: 403, body: { error: 'Access denied' } };
+  if (!staff?.id || staff.status !== 'active' ||
+      !(staff.role === 'manager' || (staff.role === 'coach' && staff.coachKind === 'team'))) {
+    return denied;
   }
 
   let row: PlayerDocument | null;
@@ -122,12 +129,20 @@ export async function deletePlayerDocument(
   } catch {
     return { status: 500, body: { error: 'Database lookup failed' } };
   }
-  if (!row) return { status: 404, body: { error: 'Document not found' } };
+  if (!row) return staff.role === 'coach' ? denied : { status: 404, body: { error: 'Document not found' } };
+  if (!row.player_id) return denied;
+  if (staff.role === 'coach') {
+    try {
+      if (await deps.directCoachId(row.player_id) !== staff.id) return denied;
+    } catch {
+      return { status: 500, body: { error: 'Authorization check failed' } };
+    }
+  }
   if (row.id !== documentId) {
     return { status: 403, body: { error: 'Path does not match player' } };
   }
 
-  if (!pathBelongsToPlayer(row.file_path, row.player_id)) {
+  if (row.file_path.startsWith('applications/') || !pathBelongsToPlayer(row.file_path, row.player_id)) {
     const pathIds = registrationPathIds(row.file_path);
     if (!pathIds || !row.player_id) {
       return { status: 403, body: { error: 'Path does not match player' } };
@@ -135,11 +150,11 @@ export async function deletePlayerDocument(
     let link: PromotedRegistrationLink | null;
     try {
       link = await deps.findPromotedRegistrationLink(row.file_path, row.player_id);
+      const legacy = !link && staff.role === 'manager' &&
+        await deps.isUnlinkedLegacyFile(row.file_path, pathIds.applicationId, pathIds.childId);
+      if (!legacy && !registrationLinkMatches(row.file_path, row.player_id, link)) return denied;
     } catch {
       return { status: 500, body: { error: 'Database lookup failed' } };
-    }
-    if (!registrationLinkMatches(row.file_path, row.player_id, link)) {
-      return { status: 403, body: { error: 'Path does not match player' } };
     }
   }
 
@@ -151,7 +166,7 @@ export async function deletePlayerDocument(
   }
 
   try {
-    await deps.deleteMetadata(documentId);
+    await deps.deleteMetadata(row);
   } catch {
     // The object may already be gone; the retained row lets a retry repeat the
     // exact storage removal before attempting the metadata deletion again.

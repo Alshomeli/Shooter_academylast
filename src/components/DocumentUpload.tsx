@@ -12,6 +12,7 @@ import { ConfirmDialog } from '@/components/ui';
 import type { Lang } from '@/types';
 
 interface DocumentUploadProps {
+  canDelete: boolean;
   playerId: string;
   category: 'photo' | 'document';
   lang: Lang;
@@ -19,7 +20,7 @@ interface DocumentUploadProps {
   compact?: boolean;
 }
 
-export function DocumentUpload({ playerId, category, lang, label, compact }: DocumentUploadProps) {
+export function DocumentUpload({ canDelete, playerId, category, lang, label, compact }: DocumentUploadProps) {
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -32,8 +33,7 @@ export function DocumentUpload({ playerId, category, lang, label, compact }: Doc
 
   const load = useCallback(async () => {
     setLoading(true);
-    const fetched = await fetchPlayerFiles(playerId);
-    setFiles(fetched.filter((file) => file.fileCategory === category));
+    setFiles(await fetchPlayerFiles(playerId, category));
     setLoading(false);
   }, [playerId, category]);
 
@@ -58,7 +58,8 @@ export function DocumentUpload({ playerId, category, lang, label, compact }: Doc
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget) return;
+    if (!canDelete || !deleteTarget || deleteTarget.playerId !== playerId) return;
+    setError('');
     try {
       await deletePlayerFile(deleteTarget);
       setFiles((previous) => previous.filter((file) => file.id !== deleteTarget.id));
@@ -136,12 +137,12 @@ export function DocumentUpload({ playerId, category, lang, label, compact }: Doc
       ) : (
         <div className={isPhoto && !compact ? 'grid grid-cols-3 gap-2' : 'space-y-2'}>
           {files.map((file) => (
-            <FileCard key={file.id} file={file} isPhoto={isPhoto} onDelete={() => setDeleteTarget(file)} compact={compact} lang={lang} />
+            <FileCard key={file.id} file={file} isPhoto={isPhoto} onDelete={canDelete ? () => setDeleteTarget(file) : undefined} compact={compact} lang={lang} />
           ))}
         </div>
       )}
       <ConfirmDialog
-        open={!!deleteTarget}
+        open={canDelete && !!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title={copy.deleteTitle}
@@ -156,7 +157,7 @@ export function DocumentUpload({ playerId, category, lang, label, compact }: Doc
 function FileCard({ file, isPhoto, onDelete, compact, lang }: {
   file: UploadedFile;
   isPhoto: boolean;
-  onDelete: () => void;
+  onDelete?: () => void;
   compact?: boolean;
   lang: Lang;
 }) {
@@ -166,13 +167,13 @@ function FileCard({ file, isPhoto, onDelete, compact, lang }: {
     return (
       <div className="group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 aspect-square">
         <img src={file.publicUrl} alt={file.fileName} className="w-full h-full object-cover" />
-        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+        <div className="absolute inset-0 bg-black/50 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition flex items-center justify-center gap-2">
           <a href={file.publicUrl} download={file.fileName} className="p-2 rounded-lg bg-white/90 text-slate-700 hover:bg-white transition cursor-pointer" title={copy.download} aria-label={copy.download}>
             <Download className="h-3.5 w-3.5" />
           </a>
-          <button type="button" onClick={onDelete} className="p-2 rounded-lg bg-red-500 text-white hover:bg-red-600 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
+          {onDelete && <button type="button" onClick={onDelete} className="p-2 rounded-lg bg-red-500 text-white hover:bg-red-600 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
     );
@@ -189,9 +190,9 @@ function FileCard({ file, isPhoto, onDelete, compact, lang }: {
       <a href={file.publicUrl} download={file.fileName} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer" title={copy.download} aria-label={copy.download}>
         <Download className="h-3.5 w-3.5" />
       </a>
-      <button type="button" onClick={onDelete} className="p-1.5 rounded-lg text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
+      {onDelete && <button type="button" onClick={onDelete} className="p-1.5 rounded-lg text-red-500 hover:bg-red-100 dark:hover:bg-red-900/30 transition cursor-pointer" title={copy.delete} aria-label={copy.delete}>
         <Trash2 className="h-3.5 w-3.5" />
-      </button>
+      </button>}
     </div>
   );
 }
