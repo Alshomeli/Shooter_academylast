@@ -156,6 +156,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   const [familyPeriod, setFamilyPeriod] = useState('');
   const [familyReceiptFile, setFamilyReceiptFile] = useState<File | null>(null);
   const [familyReceiptError, setFamilyReceiptError] = useState('');
+  const [familyReceiptNotice, setFamilyReceiptNotice] = useState<'sent' | 'refresh-failed' | null>(null);
   const [familyReceiptBusy, setFamilyReceiptBusy] = useState(false);
   const [familyClaimedIds, setFamilyClaimedIds] = useState<string[]>([]);
   const [familyCorrections,setFamilyCorrections] = useState<Array<{id:string;status:string;review_note:string|null}>>([]);
@@ -192,18 +193,43 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       ? text('تم التحقق من بيانات الإيصال. يمكنك إرساله لمراجعة المدير، ولن تُعتمد الدفعة تلقائياً.', 'Receipt details validated. You can submit for manager review; payment is never approved automatically.')
       : text('تم التحقق من البيانات الأولية. رفع الإيصال الموحد غير مفعّل بعد؛ استخدم الدفع الفردي حالياً.', 'Details validated. Shared receipt upload is not enabled yet; use individual payments for now.'));
   };
+  const openFamilyReceipt = (receiptId = '') => {
+    setCorrectionReceiptId(receiptId);
+    setFamilyReceiptFile(null);
+    setFamilyReceiptError('');
+    setFamilyReceiptNotice(null);
+    setTransferDate(bahrainToday());
+    setFamilyReceiptOpen(true);
+  };
+  const closeFamilyReceipt = () => {
+    setFamilyReceiptOpen(false);
+    setFamilyReceiptFile(null);
+    setCorrectionReceiptId('');
+    setFamilyReceiptError('');
+  };
   const correctFamilyReceipt = async () => {
     if (!familyPaymentsEnabled || !familyReceiptFile || !correctionReceiptId || familyReceiptBusy) return;
+    setFamilyReceiptBusy(true);
+    setFamilyReceiptError('');
     try {
-      setFamilyReceiptBusy(true);setFamilyReceiptError('');
-      await resubmitFamilyReceiptForReview(correctionReceiptId,transferDate,familyReceiptFile);
-      const {data,error}=await dbGetFamilyCorrections();
-      if(error) throw error;
-      setFamilyCorrections(data||[]);
-      setFamilyReceiptOpen(false);setFamilyReceiptFile(null);setCorrectionReceiptId('');
-      await onRefresh();
-    } catch(e){setFamilyReceiptError(errorMessage(e,ar));}
-    finally{setFamilyReceiptBusy(false);}
+      await resubmitFamilyReceiptForReview(correctionReceiptId, transferDate, familyReceiptFile);
+      setFamilyCorrections(old => old.filter(receipt => receipt.id !== correctionReceiptId));
+      closeFamilyReceipt();
+      setFamilyReceiptNotice('sent');
+      // A failed refresh must not be displayed as a failed submission.
+      try {
+        const { data, error } = await dbGetFamilyCorrections();
+        if (error) throw error;
+        setFamilyCorrections(data || []);
+        await onRefresh();
+      } catch {
+        setFamilyReceiptNotice('refresh-failed');
+      }
+    } catch (error) {
+      setFamilyReceiptError(errorMessage(error, ar));
+    } finally {
+      setFamilyReceiptBusy(false);
+    }
   };
   const dbGetFamilyCorrections = async () => {
     const {supabase}=await import('@/lib/supabase');
@@ -211,7 +237,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       .in('status',['needs_info','rejected']).order('created_at',{ascending:false});
   };
   const sendFamilyReceipt = async () => {
-    if (!familyPaymentsEnabled || familyReceiptBusy) return;
+    if (!familyPaymentsEnabled || familyReceiptBusy || correctionReceiptId) return;
     if (!familyReceiptFile || !user.authUserId || familyUnpaid.length < 2) {
       setFamilyReceiptError(text('اختر إيصالاً واشتراكات أشقاء مؤهلة.','Select a receipt and eligible sibling subscriptions.'));
       return;
@@ -223,9 +249,15 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
     try {
       setFamilyReceiptBusy(true);setFamilyReceiptError('');
       await submitFamilyReceiptForReview(dues,transferDate,familyReceiptFile);
-      setFamilyReceiptOpen(false);setFamilyReceiptFile(null);
-      setFamilyClaimedIds(await getClaimedFamilySubscriptionIds());
-      await onRefresh();
+      setFamilyClaimedIds(old => [...new Set([...old, ...dues.map(due => due.subscriptionId)])]);
+      closeFamilyReceipt();
+      setFamilyReceiptNotice('sent');
+      try {
+        setFamilyClaimedIds(await getClaimedFamilySubscriptionIds());
+        await onRefresh();
+      } catch {
+        setFamilyReceiptNotice('refresh-failed');
+      }
     } catch (e) {
       setFamilyReceiptError(errorMessage(e,ar));
     } finally {setFamilyReceiptBusy(false);}
@@ -428,6 +460,11 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           <div id="parent-subscriptions" className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
             <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-brand-600"/><h3 className="font-black">{text('الاشتراكات والمدفوعات','Subscriptions & payments')}</h3></div>
             {selectedPlayerId && <PreplatformCoverage key={selectedPlayerId} playerId={selectedPlayerId} lang={lang} readOnly />}
+            {familyReceiptNotice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+              {familyReceiptNotice === 'sent'
+                ? text('أُرسل الإيصال لمراجعة المدير.', 'Receipt sent for manager review.')
+                : text('أُرسل الإيصال، لكن تعذّر تحديث القائمة. حدّث الصفحة ولا ترسله مرة ثانية.', 'Receipt sent, but the list could not refresh. Reload the page without resending.')}
+            </p>}
             {familyUnpaid.length > 1 && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/20 dark:text-amber-200">
                 <p className="font-bold">{text('ملخص اشتراكات الأشقاء', 'Sibling subscriptions summary')}</p>
@@ -440,7 +477,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
                     </select>
                   </label>
                 )}
-                <button type="button" onClick={() => { setFamilyReceiptFile(null); setFamilyReceiptError(''); setFamilyReceiptOpen(true); }} className="mt-2 rounded-lg border border-amber-600 px-3 py-2 font-bold">
+                <button type="button" onClick={() => openFamilyReceipt()} className="mt-2 rounded-lg border border-amber-600 px-3 py-2 font-bold">
                   {text('معاينة إيصال موحد (تجريبي)', 'Preview shared receipt (beta)')}
                 </button>
                 <p className="mt-1 text-xs">{familyPaymentsEnabled ? text('الإيصال يخضع لمراجعة المدير قبل اعتماد الدفع.', 'The receipt requires manager review before payment approval.') : text('الميزة قيد التطوير ولا ترسل دفعات حالياً.', 'This feature is in development and does not submit payments.')}</p>
@@ -448,11 +485,13 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
             )}
             {familyPaymentsEnabled && familyCorrections.length>0 && <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 dark:bg-amber-950/20 space-y-2">
               <p className="text-sm font-bold">{text('إيصال عائلي يحتاج تصحيحاً','Family receipt requires correction')}</p>
-              {familyCorrections.map(r=><p key={r.id} className="text-xs">{r.review_note||r.status}</p>)}
-              <button type="button" className="rounded-lg bg-brand-600 text-white px-3 py-2 text-sm font-bold"
-                onClick={()=>{setFamilyReceiptFile(null);setCorrectionReceiptId(familyCorrections[0].id);setFamilyReceiptError('');setFamilyReceiptOpen(true);}}>
-                {text('إعادة رفع الإيصال العائلي','Upload corrected family receipt')}
-              </button>
+              {familyCorrections.map(r => <div key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs">{r.review_note || (r.status === 'rejected' ? text('مرفوض', 'Rejected') : text('يحتاج معلومات', 'Needs information'))}</p>
+                <button type="button" disabled={familyReceiptBusy} className="rounded-lg bg-brand-600 text-white px-3 py-2 text-sm font-bold"
+                  onClick={() => openFamilyReceipt(r.id)}>
+                  {text('إعادة رفع هذا الإيصال', 'Upload a correction for this receipt')}
+                </button>
+              </div>)}
             </div>}
             {playerSubscriptions.length === 0 && <p className="text-sm text-slate-400">{text('لا توجد اشتراكات بعد.', 'No subscriptions yet.')}</p>}
             {playerSubscriptions.map((sub) => {
@@ -566,26 +605,26 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           <p className="flex items-center gap-2 text-xs text-slate-400"><Shield className="h-4 w-4"/>{text('مرفق خاص مرتبط بهذا اللاعب فقط.','Private attachment linked to this player.')}</p>
         </div>
       </Modal>
-      <Modal open={familyReceiptOpen} onClose={() => setFamilyReceiptOpen(false)} title={text('معاينة إيصال الأشقاء', 'Sibling receipt preview')}>
+      <Modal open={familyReceiptOpen} closeDisabled={familyReceiptBusy} onClose={closeFamilyReceipt}
+        title={correctionReceiptId ? text('تصحيح إيصال الأسرة', 'Correct family receipt') : text('معاينة إيصال الأشقاء', 'Sibling receipt preview')}>
         <div className="space-y-3">
-          <p className="text-sm font-bold">{familyUnpaid.length} {text('اشتراكات', 'subscriptions')} — {familyTotal.toFixed(3)} BHD</p>
-          {familyUnpaid.map(sub => <p key={sub.id} className="text-xs border-b py-1">{players.find(p => p.id === sub.playerId)?.name} — {sub.amount.toFixed(3)} BHD</p>)}
-          <label className="block text-sm">{text('تاريخ التحويل', 'Transfer date')}<input className="mt-1 block w-full rounded border p-2" type="date" value={transferDate} onChange={e => setTransferDate(e.target.value)}/></label>
-          <label className="block text-sm">{text('صورة الإيصال أو PDF', 'Receipt image or PDF')}<input className="mt-1 block w-full" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => setFamilyReceiptFile(e.target.files?.[0] || null)}/></label>
+          {correctionReceiptId
+            ? <p className="text-sm">{text('ارفع إثباتًا جديدًا لنفس الإيصال لإعادته للمراجعة.', 'Upload new proof for this receipt to return it to review.')}</p>
+            : <>
+              <p className="text-sm font-bold">{familyUnpaid.length} {text('اشتراكات', 'subscriptions')} — {familyTotal.toFixed(3)} BHD</p>
+              {familyUnpaid.map(sub => <p key={sub.id} className="text-xs border-b py-1">{players.find(p => p.id === sub.playerId)?.name} — {sub.amount.toFixed(3)} BHD</p>)}
+            </>}
+          <label className="block text-sm">{text('تاريخ التحويل', 'Transfer date')}<input className="mt-1 block w-full rounded border p-2" type="date" disabled={familyReceiptBusy} value={transferDate} onChange={e => setTransferDate(e.target.value)}/></label>
+          <label className="block text-sm">{text('صورة الإيصال أو PDF', 'Receipt image or PDF')}<input className="mt-1 block w-full" type="file" disabled={familyReceiptBusy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e => setFamilyReceiptFile(e.target.files?.[0] || null)}/></label>
           {familyReceiptError && <p role="status" className="text-xs text-amber-800 dark:text-amber-200">{familyReceiptError}</p>}
-          <button type="button" onClick={previewFamilyReceipt} className="rounded-lg bg-brand-600 px-4 py-2 font-bold text-white">{text('فحص البيانات دون إرسال', 'Validate without submitting')}</button>
-          {familyPaymentsEnabled && familyCorrections.length>0 && <div className="space-y-2">
-            <label className="block text-sm font-bold">{text('إعادة إرسال إيصال يحتاج مراجعة','Resubmit a reviewed receipt')}</label>
-            <select className="w-full rounded-lg border p-2 bg-transparent" value={correctionReceiptId} onChange={e=>setCorrectionReceiptId(e.target.value)}>
-              <option value="">{text('اختر الإيصال السابق','Select existing receipt')}</option>
-              {familyCorrections.map(r=><option key={r.id} value={r.id}>{r.status} — {r.review_note||r.id}</option>)}
-            </select>
-            <button type="button" disabled={familyReceiptBusy||!familyReceiptFile||!correctionReceiptId}
-              onClick={()=>void correctFamilyReceipt()} className="rounded-lg bg-brand-600 px-4 py-2 text-white font-bold disabled:opacity-50">
-              {text('إعادة إرسال الإيصال للتصحيح','Resubmit receipt correction')}
+          {!correctionReceiptId && <button type="button" disabled={familyReceiptBusy} onClick={previewFamilyReceipt} className="rounded-lg bg-brand-600 px-4 py-2 font-bold text-white">{text('فحص البيانات دون إرسال', 'Validate without submitting')}</button>}
+          {familyPaymentsEnabled
+            ? <button type="button" disabled={familyReceiptBusy || !familyReceiptFile} onClick={() => void (correctionReceiptId ? correctFamilyReceipt() : sendFamilyReceipt())} className="rounded-lg bg-brand-600 px-4 py-2 font-bold text-white disabled:opacity-50">
+              {familyReceiptBusy ? text('جارٍ إرسال الطلب', 'Submitting request')
+                : correctionReceiptId ? text('إعادة إرسال الإيصال للتصحيح', 'Resubmit receipt correction')
+                  : text('إرسال الإيصال لمراجعة المدير', 'Submit receipt for manager review')}
             </button>
-          </div>}
-          {familyPaymentsEnabled ? <button type="button" disabled={familyReceiptBusy || !familyReceiptFile} onClick={()=>void sendFamilyReceipt()} className="rounded-lg bg-brand-600 px-4 py-2 text-white font-bold disabled:opacity-50">{familyReceiptBusy?text('جارٍ إرسال الطلب','Submitting request'):text('إرسال الإيصال لمراجعة المدير','Submit receipt for manager review')}</button> : <p className="text-xs text-slate-500">{text('لن يُرفع ملف أو تُنشأ معاملة مالية من هذه المعاينة.', 'This preview neither uploads files nor creates financial transactions.')}</p>}
+            : <p className="text-xs text-slate-500">{text('لن يُرفع ملف أو تُنشأ معاملة مالية من هذه المعاينة.', 'This preview neither uploads files nor creates financial transactions.')}</p>}
         </div>
       </Modal>
       <Modal open={!!payingSubscription} closeDisabled={paymentBusy} onClose={() => { if(!paymentBusy){setPayingSubscription(null);setResubmittingProof(null);} }} title={text('إثبات دفع الاشتراك','Subscription payment proof')}>

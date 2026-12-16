@@ -7,6 +7,26 @@ export function isValidBillingDay(day: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;
 }
 
+const PRIVATE_RECEIPT_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isFamilyReceiptId(id: string): boolean {
+  return PRIVATE_RECEIPT_UUID.test(id);
+}
+
+export function validateFamilyReceiptProof(
+  transferDate: string,
+  file: Pick<File, 'name' | 'type' | 'size'>,
+): void {
+  if (!isValidBillingDay(transferDate)) throw new Error('Invalid transfer date');
+  if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type)) {
+    throw new Error('Unsupported receipt format');
+  }
+  if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    throw new Error('Receipt file must be 5 MB or smaller');
+  }
+  if (!file.name.trim()) throw new Error('Receipt file name required');
+}
+
 export interface FamilyReceiptIntake {
   parentUserId: string;
   transferDate: string;
@@ -37,14 +57,7 @@ export function prepareFamilyReceiptIntake(
     throw new Error('Mixed or invalid billing periods');
   }
 
-  if (!isValidBillingDay(transferDate)) throw new Error('Invalid transfer date');
-  if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type)) {
-    throw new Error('Unsupported receipt format');
-  }
-  if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
-    throw new Error('Receipt file must be 5 MB or smaller');
-  }
-  if (!file.name.trim()) throw new Error('Receipt file name required');
+  validateFamilyReceiptProof(transferDate, file);
   return {
     parentUserId,
     transferDate,
@@ -60,8 +73,7 @@ export function prepareFamilyReceiptIntake(
  * This does not upload or submit a receipt. Server still verifies object ownership.
  */
 export function familyReceiptStoragePath(parentUserId: string, receiptId: string, mimeType: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(parentUserId) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(receiptId)) {
+  if (!isFamilyReceiptId(parentUserId) || !isFamilyReceiptId(receiptId)) {
     throw new Error('Invalid private receipt identifier');
   }
   const ext: Record<string,string> = {
