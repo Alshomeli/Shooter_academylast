@@ -384,7 +384,7 @@ function TeamForm({
               <option value="">{isAr ? 'غير معيّن' : 'Not assigned'}</option>
               {staff.filter(s => s.role === 'coach' && s.status === 'active' && s.coachKind === 'goalkeeper').map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <p className="text-xs text-slate-500 mt-1">{isAr ? 'مدرب الحراس يرى حراس جميع الفئات فقط، وتعيينه هنا يحدد مسؤولية تدريبات فئة الحراس.' : 'Goalkeeper coaches see only goalkeepers across all age categories. This assignment controls goalkeeper category training.'}</p>
+            <p className="text-xs text-slate-500 mt-1">{isAr ? 'يرى مدرب الحراس حراس الفئات العمرية المعيّن عليها فقط. تعيينه في مجموعة تدريب الحراس وحدها لا يتيح ملفات اللاعبين.' : 'Goalkeeper coaches see keepers only in their assigned age categories. A training group alone does not grant player access.'}</p>
           </Field>
           <Field label={t.pitchNumber}>
             <input

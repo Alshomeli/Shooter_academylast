@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deletePlayerDocument, removeObjectIdempotently } from "../supabase/functions/delete-player-file/core.ts";
-const manager = { role: "manager", status: "active" };
+const manager = { id:"manager", role: "manager", status: "active" };
+const coach = { id:"lead", role:"coach", status:"active", coachKind:"team" };
 const row = { id: "doc-test", player_id: "player-test", file_path: "player-test/test.pdf" };
 function fixture(overrides = {}) {
   const calls = [];
   const deps = {
     findDocument: async () => row,
+    directCoachId: async () => coach.id,
+    isUnlinkedLegacyFile: async () => false,
     findPromotedRegistrationLink: async () => null,
     removeObject: async () => { calls.push("storage"); },
     deleteMetadata: async () => { calls.push("metadata"); },
@@ -40,12 +43,28 @@ test("metadata failure can be retried after confirmed object absence", async () 
 test("404 is not accepted if object still exists", async()=>{
   await assert.rejects(()=>removeObjectIdempotently(async()=>{throw {statusCode:404}},async()=>true));
 });
-test("non-manager and inactive manager cannot delete",async()=>{
-  for(const staff of [null,{role:"coach",status:"active"},{role:"receptionist",status:"active"},{role:"manager",status:"inactive"}]){
+test("only an active manager or the player's direct team coach can delete",async()=>{
+  for(const staff of [null,{...coach,coachKind:"assistant"},{...coach,coachKind:"goalkeeper"},
+    {...coach,status:"inactive"},{...manager,status:"inactive"},
+    ...["parent","accountant","receptionist"].map(role=>({...manager,role}))]){
     const {calls,deps}=fixture();
     assert.equal((await deletePlayerDocument(row.id,staff,deps)).status,403);
     assert.deepEqual(calls,[]);
   }
+});
+test("coach assignment comes from the document player and fails closed", async () => {
+  for (const assigned of [null, "another", coach.id]) {
+    const {calls,deps} = fixture({directCoachId:async playerId=>{
+      assert.equal(playerId,row.player_id);
+      return assigned;
+    }});
+    const allowed = assigned === coach.id;
+    assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,allowed ? 200 : 403);
+    assert.deepEqual(calls,allowed ? ["storage","metadata"] : []);
+  }
+  const {calls,deps}=fixture({directCoachId:async()=>{throw Error("lookup")}});
+  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,500);
+  assert.deepEqual(calls,[]);
 });
 test("wrong player path is rejected",async()=>{
   const {calls,deps}=fixture({findDocument:async()=>({...row,file_path:"other-player/test.pdf"})});
@@ -59,6 +78,12 @@ test("promoted registration path requires matching application and child linkage
   const {calls,deps}=fixture({findDocument:async()=>promoted,findPromotedRegistrationLink:async()=>({...link,linkedChildApprovedPlayerId:"wrong-player"})});
   assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,403);
   assert.deepEqual(calls,[]);
+  deps.findPromotedRegistrationLink=async()=>null;
+  deps.isUnlinkedLegacyFile=async()=>true;
+  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,403);
+  assert.deepEqual(calls,[]);
+  assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
   deps.findPromotedRegistrationLink=async()=>link;
+  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,200);
   assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
 });

@@ -1,4 +1,4 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { deletePlayerDocument, removeObjectIdempotently, type ActiveStaff } from "./core.ts";
 
 const ALLOWED_ORIGINS = new Set([
@@ -35,15 +35,15 @@ async function getCallerId(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
-async function getActiveStaff(admin: ReturnType<typeof createClient>, userId: string): Promise<ActiveStaff | null> {
+async function getActiveStaff(admin: SupabaseClient, userId: string): Promise<ActiveStaff | null> {
   const { data, error } = await admin
     .from("staff")
-    .select("role,status")
+    .select("id,role,status,coach_kind")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  return { role: data.role as string, status: data.status as string };
+  return { id: data.id, role: data.role, status: data.status, coachKind: data.coach_kind };
 }
 
 Deno.serve(async (req: Request) => {
@@ -75,9 +75,26 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Authorization check failed" }, 500, origin);
   }
 
+  // Respect the caller's row policies, then check direct assignment separately.
+  // Read permission alone also includes assistants and goalkeeper coaches.
+  const caller = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization")! } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
   const result = await deletePlayerDocument(payload?.documentId, staff, {
+    directCoachId: async (playerId) => {
+      const { data: player, error } = await caller.from("players")
+        .select("team_id").eq("id", playerId).is("archived_at", null).maybeSingle();
+      if (error) throw error;
+      if (!player?.team_id) return null;
+      const { data: team, error: teamError } = await caller.from("teams")
+        .select("coach_id").eq("id", player.team_id).eq("status", "active")
+        .eq("category_kind", "team").maybeSingle();
+      if (teamError) throw teamError;
+      return team?.coach_id ?? null;
+    },
     findDocument: async (documentId) => {
-      const { data, error } = await admin
+      const { data, error } = await caller
         .from("player_documents")
         .select("id,file_path,player_id")
         .eq("id", documentId)
@@ -112,6 +129,18 @@ Deno.serve(async (req: Request) => {
         linkedChildApprovedPlayerId: child.approved_player_id as string | null,
       };
     },
+    isUnlinkedLegacyFile: async (path, applicationId, childId) => {
+      // Old imports can outlive a registration. Any remaining reference blocks
+      // this exception, including an inconsistent or partially linked source.
+      const results = await Promise.all([
+        admin.from("registration_documents").select("id").eq("storage_path", path).limit(1),
+        admin.from("registration_applications").select("id").eq("id", applicationId).limit(1),
+        admin.from("registration_children").select("id").eq("id", childId).limit(1),
+        admin.from("payment_proofs").select("proof_path").eq("proof_path", path).limit(1),
+        admin.from("family_payment_receipts").select("proof_path").eq("proof_path", path).limit(1),
+      ]);
+      return results.every(({ data, error }) => !error && data?.length === 0);
+    },
     removeObject: async (path) => {
       const bucket = admin.storage.from("player-documents");
       await removeObjectIdempotently(async () => {
@@ -126,8 +155,10 @@ Deno.serve(async (req: Request) => {
         return !!data;
       });
     },
-    deleteMetadata: async (documentId) => {
-      const { error } = await admin.from("player_documents").delete().eq("id", documentId);
+    deleteMetadata: async (document) => {
+      const { error } = await admin.from("player_documents").delete()
+        .eq("id", document.id).eq("player_id", document.player_id)
+        .eq("file_path", document.file_path).select("id").single();
       if (error) throw error;
     },
   });

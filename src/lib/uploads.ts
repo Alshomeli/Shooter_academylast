@@ -159,12 +159,28 @@ async function signedUrlMap(paths: string[]): Promise<Map<string, string>> {
   return map;
 }
 
-export async function fetchPlayerFiles(playerId: string): Promise<UploadedFile[]> {
-  const { data, error } = await supabase
-    .from('player_documents')
-    .select('id, player_id, file_name, file_path, file_type, file_category, file_size, uploaded_at')
-    .eq('player_id', playerId)
-    .order('uploaded_at', { ascending: false });
+export function fetchPlayerFiles(playerId: string, category: UploadedFile['fileCategory']): Promise<UploadedFile[]> {
+  if (!playerId) return Promise.resolve([]);
+  return loadPlayerFiles(playerId, category);
+}
+
+export function fetchPlayerPhotos(): Promise<UploadedFile[]> {
+  return loadPlayerFiles(null, 'photo');
+}
+
+// Coverage needs no filenames, private paths or downloadable links.
+export async function fetchDocumentedPlayerIds(): Promise<string[]> {
+  const { data, error } = await supabase.from('player_documents').select('player_id');
+  if (error) throw error;
+  return data.map(row => row.player_id).filter(Boolean);
+}
+
+async function loadPlayerFiles(playerId: string | null, category: UploadedFile['fileCategory']): Promise<UploadedFile[]> {
+  let query = supabase.from('player_documents')
+    .select('id, player_id, file_name, file_path, file_type, file_category, file_size, uploaded_at');
+  if (playerId !== null) query = query.eq('player_id', playerId);
+  query = query.eq('file_category', category);
+  const { data, error } = await query.order('uploaded_at', { ascending: false });
 
   if (error) {
     console.error('[fetchPlayerFiles]', error.message);
@@ -197,45 +213,11 @@ export async function deletePlayerFile(file: UploadedFile): Promise<void> {
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${accessToken}`,
+      apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
     },
     body: JSON.stringify({ documentId: file.id }),
   });
-  if (!res.ok) {
-    let msg = `فشل الحذف (${res.status})`;
-    try {
-      const body = await res.json();
-      if (body?.error) msg = `فشل الحذف: ${body.error}`;
-    } catch {
-      // ignore JSON parse error
-    }
-    throw new UploadError(msg);
-  }
-}
-
-export async function fetchAllPlayerFiles(): Promise<UploadedFile[]> {
-  const { data, error } = await supabase
-    .from('player_documents')
-    .select('id, player_id, file_name, file_path, file_type, file_category, file_size, uploaded_at')
-    .order('uploaded_at', { ascending: false });
-
-  if (error) {
-    console.error('[fetchAllPlayerFiles]', error.message);
-    return [];
-  }
-
-  const rows = data || [];
-  const urls = await signedUrlMap(rows.map((r) => r.file_path));
-  return rows.map((r) => ({
-    id: r.id,
-    playerId: r.player_id,
-    fileName: r.file_name,
-    filePath: r.file_path,
-    fileType: r.file_type,
-    fileCategory: r.file_category as 'photo' | 'document',
-    fileSize: r.file_size,
-    publicUrl: urls.get(r.file_path) ?? '',
-    uploadedAt: r.uploaded_at,
-  }));
+  if (!res.ok) throw new UploadError(`فشل الحذف (${res.status})`);
 }
 
 export function formatFileSize(bytes: number): string {

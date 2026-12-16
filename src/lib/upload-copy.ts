@@ -81,6 +81,12 @@ export function uploadErrorCopy(message: string, lang: Lang): string {
   }
 
   const deleteStatus = message.match(/^فشل الحذف \((\d{3})\)$/);
+  if (deleteStatus?.[1] === '403') {
+    return isArabic ? 'لا تملك صلاحية حذف هذا الملف.' : 'You do not have permission to delete this file.';
+  }
+  if (deleteStatus?.[1] === '401') {
+    return isArabic ? 'انتهت الجلسة. سجّل الدخول مجددًا.' : 'Your session expired. Sign in again.';
+  }
   if (deleteStatus) {
     return isArabic
       ? `فشل حذف الملف (رمز الحالة ${deleteStatus[1]}).`

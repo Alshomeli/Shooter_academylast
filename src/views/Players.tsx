@@ -5,16 +5,17 @@ import {
   FileText, Star, TrendingUp,
 } from 'lucide-react';
 import { evaluationFrameworkScores } from '@/lib/evaluation-scores';
-import type { Player, Parent, Team, Lang, Role, PlayerEvaluation } from '@/types';
+import type { Player, Parent, Team, Lang, Role, Staff, PlayerEvaluation } from '@/types';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, FormField, FormError, SaveButton, inputCls } from '@/components/ui';
 import { tr, positionLabel } from '@/lib/i18n';
 import { ContactLinks } from '@/components/ContactLinks';
 import { DocumentUpload } from '@/components/DocumentUpload';
-import { fetchAllPlayerFiles } from '@/lib/uploads';
+import { fetchPlayerPhotos } from '@/lib/uploads';
 import { validateRequired, validatePhone, validateEmail, validateNumber, validateJerseyUnique, validatePlayerParentLink } from '@/lib/validation';
 import { db } from '@/lib/store';
 
 interface PlayersProps {
+  staffMember?: Staff;
   players: Player[];
   parents: Parent[];
   teams: Team[];
@@ -35,7 +36,7 @@ const POSITION_COLORS: Record<string, 'red' | 'blue' | 'emerald' | 'amber'> = {
   'مهاجم': 'red',
 };
 
-export function Players({ players, parents, teams, evaluations, onPlayersChange, onRefresh, activeRole, lang }: PlayersProps) {
+export function Players({ staffMember, players, parents, teams, evaluations, onPlayersChange, onRefresh, activeRole, lang }: PlayersProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
@@ -45,7 +46,13 @@ export function Players({ players, parents, teams, evaluations, onPlayersChange,
   const [parentLinkFilter, setParentLinkFilter] = useState('all');
   const [showAdd, setShowAdd] = useState(false);
   const [editPlayer, setEditPlayer] = useState<Player | null>(null);
-  const [viewPlayer, setViewPlayer] = useState<Player | null>(null);
+  const [viewPlayerId, setViewPlayerId] = useState<string | null>(null);
+  // Re-resolve the selection after a transfer or permission refresh.
+  const viewPlayer = players.find(player => player.id === viewPlayerId);
+  const viewTeam = teams.find(team => team.id === viewPlayer?.teamId);
+  const canDeleteFiles = staffMember?.status === 'active' && staffMember.role === activeRole &&
+    (activeRole === 'manager' || (activeRole === 'coach' && staffMember.coachKind === 'team' &&
+      viewTeam?.categoryKind === 'team' && viewTeam.status === 'active' && viewTeam.coachId === staffMember.id));
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
@@ -57,7 +64,7 @@ export function Players({ players, parents, teams, evaluations, onPlayersChange,
     let cancelled = false;
     setPhotosLoading(true);
     (async () => {
-      const files = await fetchAllPlayerFiles();
+      const files = await fetchPlayerPhotos();
       if (cancelled) return;
       const photos: Record<string, string> = {};
       for (const f of files) {
@@ -207,7 +214,7 @@ export function Players({ players, parents, teams, evaluations, onPlayersChange,
 
               <div className="flex items-center gap-1 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <ContactLinks phone={p.parentPhone} email={p.parentEmail} small />
-                <button onClick={() => setViewPlayer(p)} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">
+                <button onClick={() => setViewPlayerId(p.id)} className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer">
                   <Eye className="h-3.5 w-3.5" /> {isAr ? 'عرض' : 'View'}
                 </button>
                 {canEdit && (
@@ -242,8 +249,8 @@ export function Players({ players, parents, teams, evaluations, onPlayersChange,
 
       {/* View modal */}
       {viewPlayer && (
-        <Modal open onClose={() => setViewPlayer(null)} title={isAr ? 'ملف اللاعب' : 'Player Profile'} size="lg">
-          <PlayerDetail photoUrl={photoMap[viewPlayer.id]} player={viewPlayer} team={teams.find((t) => t.id === viewPlayer.teamId)} evaluations={evaluations ?? []} lang={lang} />
+        <Modal open onClose={() => setViewPlayerId(null)} title={isAr ? 'ملف اللاعب' : 'Player Profile'} size="lg">
+          <PlayerDetail key={viewPlayer.id} canDeleteFiles={canDeleteFiles} photoUrl={photoMap[viewPlayer.id]} player={viewPlayer} team={viewTeam} evaluations={evaluations ?? []} lang={lang} />
         </Modal>
       )}
 
@@ -399,7 +406,7 @@ function PlayerForm({ player, parents, teams, players, activeRole, onSave, onClo
   );
 }
 
-function PlayerDetail({ player, team, evaluations, lang, photoUrl }: { photoUrl?: string; player: Player; team?: Team; evaluations: PlayerEvaluation[]; lang: Lang }) {
+function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFiles }: { canDeleteFiles: boolean; photoUrl?: string; player: Player; team?: Team; evaluations: PlayerEvaluation[]; lang: Lang }) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
@@ -461,10 +468,10 @@ function PlayerDetail({ player, team, evaluations, lang, photoUrl }: { photoUrl?
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
-            <DocumentUpload playerId={player.id} category="photo" lang={lang} label={isAr ? 'صور اللاعب' : 'Player photos'} />
+            <DocumentUpload canDelete={canDeleteFiles} playerId={player.id} category="photo" lang={lang} label={isAr ? 'صور اللاعب' : 'Player photos'} />
           </div>
           <div className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20">
-            <DocumentUpload playerId={player.id} category="document" lang={lang} label={isAr ? 'مستندات PDF / PNG' : 'PDF / PNG documents'} />
+            <DocumentUpload canDelete={canDeleteFiles} playerId={player.id} category="document" lang={lang} label={isAr ? 'مستندات PDF / PNG' : 'PDF / PNG documents'} />
           </div>
         </div>
       </div>

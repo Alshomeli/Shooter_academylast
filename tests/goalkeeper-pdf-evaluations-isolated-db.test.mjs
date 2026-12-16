@@ -54,13 +54,47 @@ test('PDF criterion counts, domain averages and goalkeeper total use criteria ex
  assert.equal(templateSummary('outfield',{ball_control:1,passing:4}).technical,2.5);
 });
 
-test('goalkeeper coach and assistant see only nonarchived goalkeepers across normal age categories',async()=>{
+test('current assignments constrain assistants, keepers and direct document writes',async()=>{
  const db=await setup();try {
- for(const n of [3,4]) { await actor(db,n); assert.deepEqual((await db.query('select id from players order by id')).rows.map(r=>r.id),['gk1','gk2']); }
- await actor(db,5); assert.equal((await db.query('select id from players')).rows.length,0);
- await db.exec("reset role; update players set position='Goalkeeper' where id='p1'");
- await actor(db,3); assert.deepEqual((await db.query('select id from players order by id')).rows.map(r=>r.id),['gk1','gk2','p1']);
- assert.equal((await db.query("select team_id from players where id='gk1'")).rows[0].team_id,'t1');
+ await db.exec(`
+   create schema storage;
+   create table storage.objects(bucket_id text,name text,owner_id text);
+   create table player_documents(player_id text,file_path text);
+   create function internal.is_coach_of_player(text) returns boolean language sql stable as
+     $$ select internal.coach_has_player(internal.current_staff_id(),$1) $$;
+   alter table player_documents enable row level security;
+   alter table storage.objects enable row level security;
+   create policy update_player_documents_authorized on player_documents for update to authenticated using(true);
+   create policy update_player_documents_bucket_authorized on storage.objects for update to authenticated using(true);
+   grant usage on schema storage to authenticated;
+   grant select,delete,update on player_documents, storage.objects to authenticated;
+   update teams set goalkeeper_coach_id='keeper' where id='t1';
+   insert into staff values('desk','${uid(6)}','receptionist','active','team',null);
+   insert into player_documents values('gk1','gk1/doc.pdf');
+   insert into storage.objects values('player-documents','gk1/doc.pdf','${uid(2)}');
+   create policy docs_read on player_documents for select to authenticated using(true);
+   create policy objects_read on storage.objects for select to authenticated using(true);
+ `);
+ await db.exec(await readFile(new URL('../supabase/migrations/20261216010000_scope_coach_player_documents.sql',import.meta.url),'utf8'));
+ for(const [n,expected] of [[2,['gk1','p1']],[3,['gk1']],[4,['gk1']],[5,[]],[6,[]]]) {
+   await actor(db,n);
+   assert.deepEqual((await db.query('select id from players order by id')).rows.map(r=>r.id),expected);
+   for (const table of ['player_documents','storage.objects']) {
+     assert.equal((await db.query('delete from '+table+' returning *')).rows.length,0);
+   }
+ }
+ await db.exec("reset role; update teams set goalkeeper_coach_id=null where id='t1'; update teams set goalkeeper_coach_id='keeper' where id='t2'");
+ for(const n of [3,4]) {
+   await actor(db,n);
+   assert.deepEqual((await db.query('select id from players')).rows.map(r=>r.id),['gk2']);
+   assert.deepEqual((await db.query('select internal.get_my_coach_team_ids() ids')).rows[0].ids,['t2']);
+ }
+ await db.exec("reset role; update staff set status='inactive' where id='keeper'");
+ await actor(db,4); assert.equal((await db.query('select id from players')).rows.length,0);
+ await actor(db,1);
+ for (const table of ['player_documents','storage.objects']) {
+   assert.equal((await db.query('delete from '+table+' returning *')).rows.length,1);
+ }
  }finally{await db.close();}
 });
 
