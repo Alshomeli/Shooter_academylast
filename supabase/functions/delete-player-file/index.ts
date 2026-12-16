@@ -1,8 +1,9 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { deletePlayerDocument, removeObjectIdempotently, type ActiveStaff } from "./core.ts";
+import { deletePlayerDocument, removeObjectIdempotently, type FileActor } from "./core.ts";
 
 const ALLOWED_ORIGINS = new Set([
   "https://shooter.academy",
+  "https://bolt.new",
   "https://www.shooter.academy",
   "https://shooter-academy-new-1vvk.bolt.host",
   "http://localhost:5173",
@@ -11,7 +12,9 @@ const ALLOWED_ORIGINS = new Set([
 
 const corsHeadersFor = (origin: string | null) => ({
   "Access-Control-Allow-Origin":
-    origin && ALLOWED_ORIGINS.has(origin) ? origin : "https://shooter.academy",
+    origin && (ALLOWED_ORIGINS.has(origin) ||
+      /^https:\/\/sb1-ocfcalnf[-a-z0-9]*\.(?:local-credentialless\.)?webcontainer-api\.io$/.test(origin))
+      ? origin : "https://shooter.academy",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
   "Vary": "Origin",
@@ -35,15 +38,19 @@ async function getCallerId(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
-async function getActiveStaff(admin: SupabaseClient, userId: string): Promise<ActiveStaff | null> {
+async function getFileActor(admin: SupabaseClient, userId: string): Promise<FileActor | null> {
   const { data, error } = await admin
     .from("staff")
     .select("id,role,status,coach_kind")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw error;
-  if (!data) return null;
-  return { id: data.id, role: data.role, status: data.status, coachKind: data.coach_kind };
+  if (data) return { id: data.id, role: data.role, status: data.status, coachKind: data.coach_kind };
+
+  const { data: parent, error: parentError } = await admin.from("parents")
+    .select("id,status").eq("user_id", userId).maybeSingle();
+  if (parentError) throw parentError;
+  return parent ? { id: parent.id, role: "parent", status: parent.status } : null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -67,11 +74,11 @@ Deno.serve(async (req: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  let staff: ActiveStaff | null;
+  let actor: FileActor | null;
   try {
-    staff = await getActiveStaff(admin, userId);
+    actor = await getFileActor(admin, userId);
   } catch (error) {
-    console.error("[delete-player-file] staff lookup failed", error instanceof Error ? error.message : "unknown error");
+    console.error("[delete-player-file] account lookup failed", error instanceof Error ? error.message : "unknown error");
     return json({ error: "Authorization check failed" }, 500, origin);
   }
 
@@ -81,7 +88,14 @@ Deno.serve(async (req: Request) => {
     global: { headers: { Authorization: req.headers.get("Authorization")! } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const result = await deletePlayerDocument(payload?.documentId, staff, {
+  const result = await deletePlayerDocument(payload?.documentId, actor, {
+    ownsFamilyUpload: async (document) => {
+      const { data, error } = await caller.rpc("my_family_uploads")
+        .select("document_id").eq("document_id", document.id)
+        .eq("player_id", document.player_id).eq("file_path", document.file_path).maybeSingle();
+      if (error) throw error;
+      return data?.document_id === document.id;
+    },
     directCoachId: async (playerId) => {
       const { data: player, error } = await caller.from("players")
         .select("team_id").eq("id", playerId).is("archived_at", null).maybeSingle();

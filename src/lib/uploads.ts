@@ -202,7 +202,7 @@ async function loadPlayerFiles(playerId: string | null, category: UploadedFile['
   }));
 }
 
-export async function deletePlayerFile(file: UploadedFile): Promise<void> {
+export async function deletePlayerFile(file: Pick<UploadedFile, 'id'>): Promise<void> {
   const { data: sessionData } = await supabase.auth.getSession();
   const accessToken = sessionData?.session?.access_token;
   if (!accessToken) throw new UploadError('يجب تسجيل الدخول لحذف الملفات');

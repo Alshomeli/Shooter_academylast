@@ -311,9 +311,15 @@ export const db = {
   },
 
   async getPlayerDocuments(): Promise<PlayerDocument[]> {
-    const { data, error } = await supabase.from('player_documents').select('id,player_id,file_name,file_path,file_type,file_category,file_size,uploaded_at').order('uploaded_at', { ascending: false });
+    const [{ data, error }, own] = await Promise.all([
+      supabase.from('player_documents').select('id,player_id,file_name,file_path,file_type,file_category,file_size,uploaded_at').order('uploaded_at', { ascending: false }),
+      supabase.rpc('my_family_uploads').select('document_id'),
+    ]);
     if (error) throw error;
+    // A permission lookup failure must not hide the rest of the family portal.
+    const owned = new Set<string>((Array.isArray(own.data) ? own.data : []).map((row: { document_id: string }) => row.document_id));
     return (data || []).map((r) => ({
+      canDeleteOwnUpload: owned.has(r.id),
       id: r.id, playerId: r.player_id || undefined, fileName: r.file_name, filePath: r.file_path,
       fileType: r.file_type, fileCategory: r.file_category, fileSize: Number(r.file_size) || 0, uploadedAt: r.uploaded_at,
     })) as PlayerDocument[];

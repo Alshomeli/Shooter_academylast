@@ -8,7 +8,7 @@ import { PreplatformCoverage } from '@/components/PreplatformCoverage';
 import { PublicHomeLink } from '@/components/PublicHomeLink';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clipboard, CreditCard, FileText, FileUp, Instagram, LogOut, Plus, Printer, RefreshCw, Star, UserRound, CalendarCheck2, WalletCards } from 'lucide-react';
-import { Badge, Modal } from '@/components/ui';
+import { Badge, ConfirmDialog, Modal } from '@/components/ui';
 import { errorMessage, fetchMyApplications } from '@/lib/registration';
 import type { RegistrationApplication } from '@/types';
 import { planLabel } from '@/lib/i18n';
@@ -19,7 +19,9 @@ import { siblingPaymentGroups } from '@/lib/family-payment-groups';
 import { familyPaymentsEnabled, getClaimedFamilySubscriptionIds } from '@/lib/family-receipt-queue';
 import { submitFamilyReceiptForReview, resubmitFamilyReceiptForReview } from '@/lib/family-receipt-upload';
 import { tr } from '@/lib/i18n';
-import { uploadPlayerFile } from '@/lib/uploads';
+import { deletePlayerFile, uploadPlayerFile, UploadError } from '@/lib/uploads';
+import { documentUploadCopy, uploadErrorCopy } from '@/lib/upload-copy';
+import { Trash2 } from 'lucide-react';
 import { Home, Users, Upload, Shield, Sun, Moon, Trophy } from 'lucide-react';
 
 import { handleAcademyLogoError, navigationLogo } from '@/lib/branding';
@@ -51,6 +53,9 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   const [error, setError] = useState('');
   const [refundReceiptSub, setRefundReceiptSub] = useState<Subscription | null>(null);
   const [uploadCategory, setUploadCategory] = useState<'photo' | 'document' | null>(null);
+  const [uploadPlayerId, setUploadPlayerId] = useState('');
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [fileError, setFileError] = useState('');
   const [attachment, setAttachment] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
@@ -248,7 +253,16 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
     && !apps.some(app => ['pending', 'under_review', 'needs_info', 'approved'].includes(app.status));
   const entryNoticeOpen = noticeLoaded && ready && !error && !entryNoticeDismissed
     && (needsRegistrationIntro || !!entryPayment);
-  const selectedDocuments = selectedPlayer ? playerDocuments.filter(d=>d.playerId===selectedPlayer.id&&d.fileCategory!=='photo') : [];
+  const selectedDocuments = selectedPlayer ? playerDocuments.filter(d=>d.playerId===selectedPlayer.id) : [];
+  const deleteFile = selectedDocuments.find(d => d.id === deleteId && d.canDeleteOwnUpload);
+  const fileCopy = documentUploadCopy(lang, deleteFile?.fileCategory ?? 'document');
+  const startUpload = (category: 'photo' | 'document') => {
+    if (!selectedPlayer) return;
+    setUploadPlayerId(selectedPlayer.id);
+    setAttachmentError('');
+    setAttachment(null);
+    setUploadCategory(category);
+  };
   const load = useCallback(async () => {
     try { const [myApps, proofs, docs, claims] = await Promise.all([fetchMyApplications(), db.getPaymentProofs(), db.getPlayerDocuments(), getClaimedFamilySubscriptionIds()]); setFamilyClaimedIds(claims); if(familyPaymentsEnabled){const {data}=await dbGetFamilyCorrections();setFamilyCorrections(data||[]);} setApps(myApps); setPaymentProofs(proofs); setPlayerDocuments(docs); const photos=docs.filter(d=>d.playerId&&d.fileCategory==='photo'); const newest=photos.filter((d,i)=>photos.findIndex(p=>p.playerId===d.playerId)===i); const pairs=await Promise.all(newest.map(async d=>[d.playerId!,await db.getPlayerDocumentUrl(d.filePath)] as const)); setPhotoUrls(Object.fromEntries(pairs)); setError(''); setReady(true); }
     catch (e) { setError(errorMessage(e, lang === 'ar')); }
@@ -278,8 +292,20 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
     } catch (e) { setError(errorMessage(e, ar)); }
     finally { setPaymentBusy(false); }
   };
+  const removeAttachment = async () => {
+    if (!deleteFile || deleteFile.playerId !== selectedPlayer?.id) return;
+    setFileError('');
+    try {
+      await deletePlayerFile(deleteFile);
+      setPlayerDocuments(previous => previous.filter(d => d.id !== deleteFile.id));
+      if (deleteFile.fileCategory === 'photo') setPhotoUrls(previous => ({ ...previous, [deleteFile.playerId!]: '' }));
+      await load();
+    } catch (e) {
+      setFileError(uploadErrorCopy(e instanceof UploadError ? e.message : 'Delete error', lang));
+    }
+  };
   const uploadAttachment = async () => {
-    if (!attachment || !uploadCategory || !selectedPlayer || attachmentBusy) return;
+    if (!attachment || !uploadCategory || !selectedPlayer || selectedPlayer.id !== uploadPlayerId || attachmentBusy) return;
     if (uploadCategory === 'photo' && !['image/jpeg','image/png','image/webp'].includes(attachment.type)) {
       setAttachmentError(text('اختر صورة بصيغة JPG أو PNG أو WebP.', 'Choose a JPG, PNG or WebP image.')); return;
     }
@@ -383,13 +409,13 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       {!players.length && <p className="text-slate-500">{text('ستظهر بيانات الأبناء هنا بعد اعتماد الطلب وربط الحساب.', 'Your children will appear here after the academy approves the application and links your account.')}</p>}
       {players.length > 0 && <div className="arena-player-layout">
         <aside className="arena-children space-y-3"><div className="flex items-center justify-between px-1"><span className="text-xs font-black text-slate-500">{text('اللاعبون', 'Players')}</span><span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-black text-slate-500 shadow-sm dark:bg-slate-900">{players.length}</span></div>
-          {players.map((player) => <button key={player.id} onClick={() => setSelectedPlayerId(player.id)} className={`group w-full text-start rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${selectedPlayer?.id === player.id ? 'border-brand-500 bg-brand-50 shadow-md shadow-brand-900/10 dark:bg-brand-950/20' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}`}>
+          {players.map((player) => <button key={player.id} onClick={() => { setDeleteId(null); setFileError(''); setSelectedPlayerId(player.id); }} className={`group w-full text-start rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${selectedPlayer?.id === player.id ? 'border-brand-500 bg-brand-50 shadow-md shadow-brand-900/10 dark:bg-brand-950/20' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}`}>
             <div className="flex items-center gap-3"><div className="h-11 w-11 rounded-full bg-slate-100 dark:bg-slate-800 grid place-items-center overflow-hidden">{photoUrls[player.id]?<img src={photoUrls[player.id]} alt="" className="w-full h-full object-cover"/>:<UserRound className="h-5 w-5" />}</div><div><p className="font-black">{player.name}</p><p className="text-xs text-slate-500">#{player.jerseyNumber || '—'} · {player.position || text('لم يحدد المركز','Position pending')}</p></div></div>
           </button>)}
         </aside>
         {selectedPlayer && <section className="arena-player-content">
           <div className="arena-profile overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="bg-gradient-to-br from-brand-50 via-white to-blue-50 p-5 dark:from-brand-950/30 dark:via-slate-900 dark:to-blue-950/20"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex flex-wrap items-center gap-4"><div className="h-32 w-32 sm:h-40 sm:w-40 shrink-0 rounded-3xl border-4 border-white bg-white shadow-xl ring-2 ring-brand-200/60 dark:ring-brand-500/30 dark:border-slate-800 dark:bg-slate-800 grid place-items-center overflow-hidden">{photoUrls[selectedPlayer.id]?<img src={photoUrls[selectedPlayer.id]} alt="" className="w-full h-full object-cover"/>:<UserRound className="h-7 w-7"/>}</div><div><h2 className="text-xl sm:text-3xl font-black tracking-tight break-words">{selectedPlayer.name}</h2><p className="text-sm text-slate-500">{text('ملف اللاعب','Player profile')} · #{selectedPlayer.jerseyNumber || '—'}</p><p className="mt-1 text-xs text-slate-400">{selectedTeam?.name} · {selectedTeam?.ageGroup}</p><p className="mt-2 text-sm">{selectedPlayer.position || text('المركز لم يُحدد','Position pending')}</p><button onClick={()=>{setAttachmentError('');setAttachment(null);setUploadCategory('photo')}} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white"><Upload className="h-4 w-4"/>{text('تحميل صورة اللاعب','Upload player photo')}</button><p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{text('ولي الأمر: ', 'Guardian: ')}{user.name}</p></div></div><Badge color={selectedPlayer.status === 'active' ? 'green' : 'amber'}>{selectedPlayer.status === 'active' ? text('نشط','Active') : text('غير نشط','Inactive')}</Badge></div>
+            <div className="bg-gradient-to-br from-brand-50 via-white to-blue-50 p-5 dark:from-brand-950/30 dark:via-slate-900 dark:to-blue-950/20"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex flex-wrap items-center gap-4"><div className="h-32 w-32 sm:h-40 sm:w-40 shrink-0 rounded-3xl border-4 border-white bg-white shadow-xl ring-2 ring-brand-200/60 dark:ring-brand-500/30 dark:border-slate-800 dark:bg-slate-800 grid place-items-center overflow-hidden">{photoUrls[selectedPlayer.id]?<img src={photoUrls[selectedPlayer.id]} alt="" className="w-full h-full object-cover"/>:<UserRound className="h-7 w-7"/>}</div><div><h2 className="text-xl sm:text-3xl font-black tracking-tight break-words">{selectedPlayer.name}</h2><p className="text-sm text-slate-500">{text('ملف اللاعب','Player profile')} · #{selectedPlayer.jerseyNumber || '—'}</p><p className="mt-1 text-xs text-slate-400">{selectedTeam?.name} · {selectedTeam?.ageGroup}</p><p className="mt-2 text-sm">{selectedPlayer.position || text('المركز لم يُحدد','Position pending')}</p><button onClick={() => startUpload('photo')} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white"><Upload className="h-4 w-4"/>{text('تحميل صورة اللاعب','Upload player photo')}</button><p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">{text('ولي الأمر: ', 'Guardian: ')}{user.name}</p></div></div><Badge color={selectedPlayer.status === 'active' ? 'green' : 'amber'}>{selectedPlayer.status === 'active' ? text('نشط','Active') : text('غير نشط','Inactive')}</Badge></div>
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
               <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3"><div className="flex items-center gap-2 text-xs text-slate-500"><CalendarCheck2 className="h-4 w-4"/>{text('نسبة الحضور','Attendance rate')}</div><p className="font-black text-lg mt-1">{playerAttendance.length ? `${attendanceRate}%` : '—'}</p><p className="text-[10px] text-slate-400">{playerAttendance.length ? `${presentCount}/${playerAttendance.length}` : text('لا توجد بيانات بعد', 'No data yet')}</p></div>
               <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3"><div className="flex items-center gap-2 text-xs text-slate-500"><Star className="h-4 w-4"/>{text('آخر تقييم','Latest evaluation')}</div><p className="font-black text-lg mt-1">{latestEvaluation?.overallScore!=null?latestEvaluation.overallScore.toFixed(1)+'/5':'—'}</p><p className="text-[10px] text-slate-400">{latestEvaluation?.evaluationDate||text('لا يوجد بعد','None yet')}</p></div>
@@ -448,10 +474,28 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           </div>
 
           <div id="parent-documents" className="arena-card bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black">{text('الصور والمستندات','Photos & documents')}</h3><button className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white" onClick={()=>{setAttachmentError('');setAttachment(null);setUploadCategory('document')}}><Plus className="h-4 w-4"/>{text('إضافة مستند','Add document')}</button></div>
-            <p className="text-xs text-slate-400">{text('يمكنك إضافة المرفقات بعد موافقة المدير. تظهر فقط للحسابات المخوّلة.', 'You can add attachments after approval. Only authorized accounts can view them.')}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black">{text('الصور والمستندات','Photos & documents')}</h3><button className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white" onClick={() => startUpload('document')}><Plus className="h-4 w-4"/>{text('إضافة مستند','Add document')}</button></div>
+            <p className="text-xs text-slate-400">{text('يمكنك حذف الصور والمستندات التي رفعتها من هذا الحساب للاعب المحدد فقط.', 'You can delete only the photos and documents you uploaded from this account for the selected player.')}</p>
             {selectedDocuments.length===0 && <p className="text-sm text-slate-400">{text('لم تُرفع مستندات بعد.','No documents uploaded yet.')}</p>}
-            {selectedDocuments.map(d=><button key={d.id} onClick={async()=>{try {const url=await db.getPlayerDocumentUrl(d.filePath);window.open(url,'_blank','noopener,noreferrer');}catch(e){setError(errorMessage(e,ar));}}} className="w-full flex justify-between gap-3 border-t dark:border-slate-700 pt-3 text-sm"><span className="font-bold break-all">{d.fileName}</span><span className="text-brand-400 shrink-0">{text('عرض','View')}</span></button>)}
+            {fileError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{fileError}</p>}
+            {selectedDocuments.map(d => (
+              <div key={d.id} className="flex items-center gap-2 border-t dark:border-slate-700 pt-3 text-sm">
+                <button type="button" onClick={async () => {
+                  try { const url = await db.getPlayerDocumentUrl(d.filePath); window.open(url, '_blank', 'noopener,noreferrer'); }
+                  catch (e) { setFileError(errorMessage(e, ar)); }
+                }} className="min-w-0 flex-1 flex items-center justify-between gap-2 text-start">
+                  <span className="font-bold break-all">{d.fileCategory === 'photo' && text('صورة اللاعب · ', 'Photo · ')}{d.fileName}</span>
+                  <span className="text-brand-600 dark:text-brand-300 shrink-0">{text('عرض','View')}</span>
+                </button>
+                {d.canDeleteOwnUpload && <button type="button" onClick={() => setDeleteId(d.id)}
+                  className="inline-flex items-center gap-1 p-2 rounded-lg text-xs font-bold text-red-700 bg-red-50 dark:bg-red-950 dark:text-red-300">
+                  <Trash2 className="h-4 w-4" />{fileCopy.delete}
+                </button>}
+              </div>
+            ))}
+            <ConfirmDialog open={!!deleteFile} onClose={() => setDeleteId(null)} onConfirm={removeAttachment}
+              title={fileCopy.deleteTitle} message={fileCopy.deleteMessage(deleteFile?.fileName ?? '')}
+              confirmLabel={fileCopy.delete} cancelLabel={fileCopy.cancel} />
           </div>
 
           <div id="parent-attendance" className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
@@ -513,7 +557,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           </div>
         );
       })}{['draft', 'needs_info'].includes(app.status) && <button className="text-brand-700 font-bold text-sm" onClick={() => { const payment = subscriptions.find(sub => sub.status === 'unpaid' && app.children.some(child => child.playerId === sub.playerId) && !familyClaimedIds.includes(sub.id)); if (payment) { setEditor(null); setSelectedPlayerId(payment.playerId); setResubmittingProof(paymentProofs.find(proof => proof.subscriptionId === payment.id && proof.status === 'needs_info') || null); setPayingSubscription(payment); } else { setEditor(app); } }}>{app.children.some(child => subscriptions.some(sub => sub.status === 'unpaid' && sub.playerId === child.playerId && !familyClaimedIds.includes(sub.id))) ? text('استكمال دفع الاشتراك', 'Complete subscription payment') : text('استكمال بيانات التسجيل', 'Complete registration details')}</button>}</article>)}
-      <Modal open={!!uploadCategory} closeDisabled={attachmentBusy} onClose={()=>{if(!attachmentBusy)setUploadCategory(null)}} title={uploadCategory==='photo'?text('تحميل صورة اللاعب','Upload player photo'):text('تحميل مستند','Upload document')}>
+      <Modal open={!!uploadCategory && selectedPlayer?.id === uploadPlayerId} closeDisabled={attachmentBusy} onClose={()=>{if(!attachmentBusy)setUploadCategory(null)}} title={uploadCategory==='photo'?text('تحميل صورة اللاعب','Upload player photo'):text('تحميل مستند','Upload document')}>
         <div className="space-y-4"><p className="font-bold">{selectedPlayer?.name}</p>
           <p className="text-sm text-slate-400">{uploadCategory==='photo'?text('JPG، PNG، WebP. تُضغط الصور تلقائيًا.','JPG, PNG, WebP. Images are compressed automatically.'):text('PDF حتى 5 ميغابايت، أو صورة JPG، PNG، WebP.','PDF up to 5 MB, or a JPG, PNG, WebP image.')}</p>
           <label className="block text-sm font-bold">{text('اختر الملف','Choose file')}<input key={uploadCategory} type="file" disabled={attachmentBusy} accept={uploadCategory==='photo'?'image/jpeg,image/png,image/webp':'application/pdf,image/jpeg,image/png,image/webp'} onChange={e=>setAttachment(e.target.files?.[0]||null)} className="mt-3 block w-full text-sm"/></label>
