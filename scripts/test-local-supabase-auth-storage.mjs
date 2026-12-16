@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
+import { configureLocalFamilyPilot } from './local-family-pilot-fixture.mjs';
 
 // This fixture runs ONLY against disposable GitHub Actions Docker Supabase.
 // Never accept remote URLs, linked projects, or deployment credentials.
@@ -40,6 +41,29 @@ if(bucketError)throw bucketError;
 assert.ok(buckets?.some(x=>x.id==='payment-proofs' && x.public===false),
  'Private payment-proofs bucket is required');
 const payload=new TextEncoder().encode('%PDF-1.4\nlocal test only\n');
+const parentId='family-parent-'+token;
+await insert('parents',{id:parentId,name:'Local Parent',user_id:a.id,joined_date:'2026-10-01'});
+await insert('parents',{id:'family-denied-'+token,name:'Other Local Family',user_id:b.id,joined_date:'2026-10-01'});
+async function expectEligibility(identity, expected) {
+ const {data,error} = await identity.client.rpc('family_receipt_pilot_eligible');
+ assert.equal(error,null);
+ assert.equal(data,expected);
+}
+await expectEligibility(a,false);
+const deniedUpload = async identity => {
+ const result = await identity.client.storage.from('payment-proofs').upload(
+  `${identity.id}/family/${crypto.randomUUID()}.pdf`,payload,{contentType:'application/pdf'});
+ assert.ok(result.error,'Ineligible family must not upload a new proof');
+};
+await deniedUpload(a);
+const individual = await a.client.storage.from('payment-proofs').upload(
+ `${a.id}/${crypto.randomUUID()}.pdf`,payload,{contentType:'application/pdf'});
+assert.equal(individual.error,null,'Pausing family proofs must not block an individual upload');
+configureLocalFamilyPilot(parentId,true);
+await expectEligibility(a,true);
+await expectEligibility(b,false);
+await deniedUpload(b);
+
 const path=`${a.id}/family/${crypto.randomUUID()}.pdf`;
 const own=await a.client.storage.from('payment-proofs').upload(path,payload,{
  contentType:'application/pdf',upsert:false});
@@ -70,14 +94,12 @@ assert.equal(unauthorizedReceipt.length,0,'Rejected API attempts must not create
 console.log('PASS local Supabase RPC: anonymous/parent approval denied, forged family submission denied, no receipt created');
 // Full happy path on disposable local-only data, never on production.
 const manager=await user('manager');
-const parentId='family-parent-'+token;
 const playerIds=['family-player-1-'+token,'family-player-2-'+token];
 const subIds=['family-sub-1-'+token,'family-sub-2-'+token];
 async function insert(table,records){
  const {error}=await admin.from(table).insert(records);
  if(error)throw new Error(table+': '+error.message);
 }
-await insert('parents',{id:parentId,name:'Local Parent',user_id:a.id,joined_date:'2026-10-01'});
 const birthTeamId='family-age-'+token;
 const coach=await user('coach');
 const coachId='family-coach-'+token;
@@ -92,6 +114,13 @@ await insert('subscriptions',subIds.map((id,i)=>({
 })));
 await insert('staff',{id:'family-manager-'+token,name:'Local Manager',email:'family-manager-'+token+'@example.invalid',
  role:'manager',status:'active',joined_date:'2026-01-01',user_id:manager.id});
+configureLocalFamilyPilot(parentId,false);
+await expectEligibility(a,false);
+const whilePaused = await a.client.rpc('submit_family_payment_receipt',{
+ p_subscription_ids:subIds,p_proof_path:path,p_transfer_date:periodStart
+});
+assert.match(whilePaused.error?.message ?? '', /New family receipt submissions are not available/);
+configureLocalFamilyPilot(parentId,true);
 const submitted=await a.client.rpc('submit_family_payment_receipt',{
  p_subscription_ids:subIds,p_proof_path:path,p_transfer_date:periodStart
 });
@@ -105,6 +134,8 @@ assert.equal(Number(pending.expected_amount),45);
 const managerNotice=await manager.client.from('notifications').select('id').eq('title','إثبات دفع أشقاء بانتظار المراجعة');
 assert.equal(managerNotice.error,null);
 assert.ok(managerNotice.data.length>0,'Family proof submission must notify the manager');
+configureLocalFamilyPilot(parentId,false);
+await deniedUpload(a);
 const review=await manager.client.rpc('review_family_payment_receipt',{
  p_receipt_id:submitted.data,p_decision:'needs_info',p_note:'Please upload a readable receipt'
 });
@@ -155,7 +186,7 @@ assert.equal(approved.status,'approved');
 const activated=await admin.from('players').select('id,status,team_id').in('id',playerIds);
 assert.equal(activated.error,null);
 assert.ok(activated.data.every(p=>p.status==='active' && p.team_id===birthTeamId),'Approved siblings must activate in their birth-year category');
-console.log('PASS local family payment: parent submission, pending gate, manager amount validation, atomic approval, two ledger entries, retry denied');
+console.log('PASS single-family pilot: default off, one family allowed, pause blocks new proofs, correction and approval continue');
 const ownDelete=await a.client.storage.from('payment-proofs').remove([replacementPath]);
 // A referenced approved receipt must retain its audit evidence.
 // Supabase Storage may return HTTP success with an empty delete result under RLS.
