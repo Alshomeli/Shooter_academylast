@@ -4,7 +4,7 @@ import '../src/index.css';
 import {ParentPortal} from '../src/views/ParentPortal';
 import {Subscriptions} from '../src/views/Subscriptions';
 import {supabase} from '../src/lib/supabase';
-import type {Player, Subscription} from '../src/types';
+import type {CurrentUser, Player, Subscription} from '../src/types';
 
 if (!['127.0.0.1','localhost'].includes(location.hostname) || !/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/.test(import.meta.env.VITE_SUPABASE_URL)) throw Error('Fixture is local only');
 const query=new URLSearchParams(location.search);
@@ -29,6 +29,7 @@ function Demo(){
  if(err)return <pre role="alert">{err}</pre>;
  if(!uid)return <p>Loading isolated fixture</p>;
  if(role==='manager')return <Subscriptions activeRole="manager" lang="en" subscriptions={subs} players={players} transactions={[]} parents={[]} staff={[]} settings={null} onPayment={asyncNoop} onSubscriptionsChange={asyncNoop} onTransactionsChange={noop} onRefresh={refresh}/>;
- return <ParentPortal user={{id:uid,authUserId:uid,name:'Synthetic parent',role:'parent'} as any} players={players} subscriptions={subs} attendance={[]} teams={[]} trainings={[]} evaluations={[]} settings={null} lang="en" setLang={noop} darkMode={false} setDarkMode={noop} onLogout={noop} onRefresh={refresh}/>;
+ const user: CurrentUser={id:uid,authUserId:uid,name:'Synthetic parent',role:'parent'};
+ return <ParentPortal user={user} players={players} subscriptions={subs} attendance={[]} teams={[]} trainings={[]} evaluations={[]} settings={null} lang="en" setLang={noop} darkMode={false} setDarkMode={noop} onLogout={noop} onRefresh={refresh}/>;
 }
 createRoot(document.getElementById('root')!).render(<Demo/>);
