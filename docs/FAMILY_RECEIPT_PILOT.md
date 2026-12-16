@@ -33,3 +33,13 @@ continue reviewing the existing queue. Keep the interface build flag on while
 that queue is being processed. Do not delete receipts or storage objects as
 part of a pause; retain existing evidence. Check that new intake is denied and
 that the manager can still process a pending receipt.
+
+## General availability
+
+Once the separate general-availability migration is deployed and a release is
+explicitly approved, an administrator sets **enabled** and
+**allow_all_active_families** on the singleton row and leaves **parent_id**
+empty. The eligibility RPC still requires an active parent, and new batches
+still require at least two eligible unpaid siblings for the same period.
+The existing pause procedure applies to either mode. Neither migration
+turns on admissions or changes the frontend build flag.
