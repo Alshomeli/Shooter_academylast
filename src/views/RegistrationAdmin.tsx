@@ -378,7 +378,7 @@ function AppDetail({
 
   const inputCls = 'w-full bg-slate-50 dark:bg-slate-800 text-sm py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/50 text-slate-800 dark:text-white';
 
-  const feeActionError = (error: unknown): string => {
+  const feeActionError = useCallback((error: unknown): string => {
     const e = error && typeof error === 'object' ? error as { message?: unknown; code?: unknown } : null;
     const message = typeof e?.message === 'string' ? e.message : typeof error === 'string' ? error : '';
     if (message.includes('PARENT_EMAIL_IDENTITY_CONFLICT') || message.includes('PARENT_AUTH_IDENTITY_CONFLICT') ||
@@ -392,7 +392,7 @@ function AppDetail({
     if (message.includes('An overlapping subscription already exists')) return isAr ? 'يوجد اشتراك متداخل بالفعل.' : 'An overlapping subscription already exists.';
     if (e?.code === '42501') return isAr ? 'لا تملك صلاحية تنفيذ الإجراء.' : 'You are not authorized to perform this action.';
     return error instanceof Error ? error.message : (isAr ? 'تعذر إكمال الإجراء. راجع البيانات وحاول مرة أخرى.' : 'Unable to complete the action. Review the data and try again.');
-  };
+  }, [isAr]);
 
   const [monthlyFees, setMonthlyFees] = useState<Record<string, number>>({});
   const [feeError, setFeeError] = useState('');
@@ -406,7 +406,7 @@ function AppDetail({
       .then(fees => { if (alive) setMonthlyFees(fees); })
       .catch(error => { if (alive) setFeeError(feeActionError(error)); });
     return () => { alive = false; };
-  }, [app.id, app.children]);
+  }, [app.id, app.children, feeActionError]);
   const saveFee = async (childId: string) => {
     setFeeError(''); setFeeNotice(''); setSavingFee(childId);
     try {

@@ -3,6 +3,7 @@ import { managerMfa } from '@/lib/manager-mfa';
 import { resolveOnboardingMode } from '@/lib/onboarding-mode';
 import { supabase } from '@/lib/supabase';
 import { collectionChanges, type Row } from '@/lib/collection-diff';
+import { readAllPages } from '@/lib/read-all-pages';
 import type {
   Staff, Team, Player, Parent, Subscription, Attendance,
   Match, Training, Transaction, Tournament, PlayerEvaluation,
@@ -52,9 +53,11 @@ export async function signOut() {
 /* ---------- Generic helpers ---------- */
 
 async function fetchAll<T>(table: string, mapper: (r: Record<string, unknown>) => T): Promise<T[]> {
-  const { data, error } = await supabase.from(table).select('*');
-  if (error) throw error;
-  return (data || []).map(r => ({ ...mapper(r), version: Number(r.row_version) }));
+  const rows = await readAllPages((afterId, limit) => {
+    const ordered = supabase.from(table).select('*').order('id', { ascending: true }).limit(limit);
+    return afterId === null ? ordered : ordered.gt('id', afterId);
+  });
+  return rows.map(r => ({ ...mapper(r), version: Number(r.row_version) }));
 }
 
 async function withFinancialIdentity<T extends { id: string }>(kind: 'subscription' | 'transaction', records: T[]) {

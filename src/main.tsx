@@ -1,7 +1,8 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OFFICIAL_ORIGIN, officialRedirect } from './lib/official-site.ts';
-import { isPublicHome } from './lib/public-entry.ts';
+import { isPublicHome, isPublicJoin, isUnknownAppPath } from './lib/public-entry.ts';
+import { NotFound } from './components/NotFound.tsx';
 import { RootErrorBoundary } from './components/RootErrorBoundary.tsx';
 import { prefs } from './lib/preferences.ts';
 import './index.css';
@@ -12,10 +13,10 @@ const AcademyHome = lazy(() => import('./views/AcademyHome.tsx'));
 const OAuthConsent = lazy(() => import('./views/OAuthConsent.tsx').then(module => ({ default: module.OAuthConsent })));
 const LegalPage = lazy(() => import('./views/LegalPage.tsx').then(module => ({ default: module.LegalPage })));
 const legalPath = window.location.pathname.replace(/\/+$/, '') || '/';
-const entryQuery = new URLSearchParams(window.location.search);
-const join = legalPath === '/' && entryQuery.get('view') === 'join' && [...entryQuery.keys()].every(key => key === 'view' || key === 'lang') && !window.location.hash;
+const join = isPublicJoin(window.location.pathname, window.location.search, window.location.hash);
 const legal = legalPath === '/privacy' || legalPath === '/terms';
-const oauthConsent = window.location.pathname === '/oauth/consent';
+const oauthConsent = legalPath === '/oauth/consent';
+const notFound = isUnknownAppPath(window.location.pathname, window.location.search, window.location.hash);
 const home = isPublicHome(window.location.pathname, window.location.search, window.location.hash);
 
 // Keep authenticated areas out of search results. Public legal text stays
@@ -38,6 +39,7 @@ if (home && !legal && !oauthConsent) {
   // Organization/WebSite data describes the public academy, not a private account view.
   document.getElementById('academy-organization-schema')?.remove();
 }
+if (notFound) document.title = 'الصفحة غير موجودة | Shooter Academy';
 if (join) document.title = 'طلب الانضمام | Shooter Academy';
 if (legal) {
   document.title = legalPath === '/privacy' ? 'سياسة الخصوصية | أكاديمية شوتر' : 'الشروط والأحكام | أكاديمية شوتر';
@@ -62,7 +64,7 @@ if (destination) {
     <StrictMode>
       <RootErrorBoundary lang={initialLang}>
         <Suspense fallback={<p role="status" dir={initialLang === 'ar' ? 'rtl' : 'ltr'} lang={initialLang} className="p-8 text-center">{initialLang === 'ar' ? 'جارٍ التحميل…' : 'Loading…'}</p>}>
-          {legal ? <LegalPage page={legalPath === '/privacy' ? 'privacy' : 'terms'}/> : oauthConsent ? <OAuthConsent /> : join ? <PublicJoin lang={initialLang} /> : home ? <AcademyHome /> : <App />}
+          {legal ? <LegalPage page={legalPath === '/privacy' ? 'privacy' : 'terms'}/> : oauthConsent ? <OAuthConsent /> : join ? <PublicJoin lang={initialLang} /> : home ? <AcademyHome /> : notFound ? <NotFound lang={initialLang} /> : <App />}
         </Suspense>
       </RootErrorBoundary>
     </StrictMode>
