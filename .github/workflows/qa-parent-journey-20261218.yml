@@ -1,0 +1,41 @@
+name: QA Parent registration and family receipt
+on:
+  push:
+    branches: [qa/parent-journey-20261218]
+    paths: ['.github/workflows/qa-parent-journey-20261218.yml']
+permissions:
+  contents: read
+jobs:
+  parent-journey:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/qa/parent-journey-20261218'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      SUPABASE_ACCESS_TOKEN: ""
+      VITE_ENABLE_FAMILY_RECEIPTS: "false"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check entry, registration decisions, and payment journey in disposable PostgreSQL
+        run: node --import tsx --test --test-concurrency=1 tests/parent-registration-entry-isolated-db.test.mjs tests/unified-registration-isolated-db.test.mjs tests/family-payment-journey-isolated-db.test.mjs
+      - name: Boot disposable Supabase only
+        run: |
+          test ! -f supabase/.temp/project-ref
+          test ! -n "$SUPABASE_ACCESS_TOKEN"
+          npx --yes supabase@2 start -x studio,imgproxy,edge-runtime,realtime,logflare,vector,supavisor,postgres-meta
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/fixtures/production-payment-integrity-guards.sql
+      - name: Install isolated Chromium
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Test synthetic parent and manager, real local Auth and private Storage
+        run: node scripts/test-local-family-browser.mjs
+      - name: Remove disposable containers and fixtures
+        if: always()
+        run: npx --yes supabase@2 stop --no-backup || true
