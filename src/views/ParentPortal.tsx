@@ -112,11 +112,12 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
     { id: 'competitions', ar: 'المنافسات', en: 'Competitions', icon: Trophy },
     { id: 'attendance', ar: 'الحضور', en: 'Attendance', icon: CalendarCheck2 },
   ];
-  const navigate = (id: string) => {
+  const navigate = (id: string, focusTarget = false) => {
     // Before a player is linked, take the parent to the account status message.
     const target = document.getElementById('parent-' + id) ?? document.getElementById('parent-children');
     if (!target) return;
     setActiveSection(target.id.slice('parent-'.length));
+    if (focusTarget) target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   };
 
@@ -407,6 +408,25 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           {sections.map(item=><button key={item.id} aria-current={activeSection===item.id?'location':undefined} onClick={()=>navigate(item.id)} className={activeSection===item.id?'active':''}><item.icon className="h-4 w-4"/>{ar?item.ar:item.en}</button>)}
         </nav>
       </header>
+      <nav aria-label={text('الخدمات السريعة', 'Quick services')} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+        <h2 className="mb-3 font-black">{text('الخدمات السريعة', 'Quick services')}</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <button type="button" disabled={!ready} onClick={() => setEditor('new')} className="flex min-h-14 items-center gap-2 rounded-xl border border-brand-300 p-3 text-start text-sm font-bold disabled:opacity-50 dark:border-brand-800">
+            <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />{text('تسجيل لاعب جديد', 'Register a player')}
+          </button>
+          {[
+            { id: 'subscriptions', label: text('الاشتراكات ورفع الإيصال', 'Subscriptions and receipts'), icon: CreditCard, needsPlayer: true },
+            { id: 'attendance', label: text('الحضور والغياب', 'Attendance'), icon: CalendarCheck2, needsPlayer: true },
+            { id: 'evaluations', label: text('تقييمات اللاعبين', 'Player evaluations'), icon: Star, needsPlayer: true },
+            { id: 'documents', label: text('ملفات اللاعب', 'Player documents'), icon: FileText, needsPlayer: true },
+            { id: 'applications', label: text('متابعة طلبات التسجيل', 'Track registration requests'), icon: Clipboard, needsPlayer: false },
+          ].filter(item => !item.needsPlayer || selectedPlayer).map(item => (
+            <button key={item.id} type="button" onClick={() => navigate(item.id, true)} className="flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 p-3 text-start text-sm font-bold dark:border-slate-700">
+              <item.icon className="h-5 w-5 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />{item.label}
+            </button>
+          ))}
+        </div>
+      </nav>
       <section aria-label={text('أرسل رأيك في الأكاديمية','Review the academy')} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-slate-900 dark:border-red-800 dark:bg-red-950/30 dark:text-slate-100">
         <div><h2 className="font-black">{text('قيّم أكاديمية شوتر','Rate Shooter Academy')}</h2><p className="text-sm">{text('شارك رأيك عن الأكاديمية، وليس تقييم أداء اللاعبين.','Share feedback about the academy, not player performance.')}</p></div>
         <button type="button" className="rounded-xl bg-red-700 px-4 py-2.5 font-bold text-white" onClick={()=>navigate('parent-reviews')}>{text('اكتب رأيك الآن','Write your review')}</button>
@@ -480,7 +500,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
           </div>
 
           <div className="arena-card rounded-2xl border p-5 space-y-3"><h3 className="font-black">{text('التدريب القادم','Next training')}</h3>{nextTraining ? <><p className="text-lg font-bold">{nextTraining.title}</p><p className="text-sm text-slate-300" dir="ltr">{nextTraining.sessionDate} {selectedTeam?.trainingTime || ''}</p><p className="text-sm text-slate-400">{text('الملعب: ','Pitch: ')}{selectedTeam?.pitchNumber || '—'}</p><p className="text-sm text-slate-400">{nextTraining.objectives}</p></> : <p className="text-sm text-slate-400">{text('لم يُحدد تدريب قادم بعد.','No upcoming training scheduled.')}</p>}</div>
-          <div id="parent-subscriptions" className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
+          <div id="parent-subscriptions" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
             <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-brand-600"/><h3 className="font-black">{text('الاشتراكات والمدفوعات','Subscriptions & payments')}</h3></div>
             {selectedPlayerId && <PreplatformCoverage key={selectedPlayerId} playerId={selectedPlayerId} lang={lang} readOnly />}
             {familyReceiptNotice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
@@ -535,7 +555,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
             {approvedPayments.length===0?<p className="text-sm text-slate-500 py-1">{text('لا توجد مدفوعات معتمدة حتى الآن.','No approved payments yet.')}</p>:approvedPayments.map(sub=><div key={sub.id} className="border-t dark:border-slate-700 pt-3 flex items-center justify-between gap-3"><div><p className="font-bold text-sm">{planLabel(sub.planType,lang)}</p><p className="text-xs text-slate-500" dir="ltr">{sub.startDate} — {sub.endDate}</p></div><div className="text-end"><p className="font-black text-brand-600">{sub.amount} {text('د.ب','BHD')}</p><Badge color={sub.status==='cancelled'?'amber':'green'}>{sub.status==='cancelled'?text('ملغى — الاسترداد','Cancelled — refund'):text('مدفوع','Paid')}</Badge>{sub.status==='cancelled'?<button onClick={()=>setRefundReceiptSub(sub)} className="mt-2 flex items-center gap-1 text-xs font-bold text-blue-600">{text('فاتورة الاسترداد','Refund receipt')}</button>:(()=>{const approved=paymentProofs.find(p=>p.subscriptionId===sub.id&&p.status==='approved'&&p.receiptNumber);return approved?<button onClick={()=>printReceipt(approved,sub)} className="mt-2 flex items-center gap-1 text-xs font-bold text-blue-600"><Printer className="h-3.5 w-3.5"/>{text('الإيصال','Receipt')} SA-{String(approved.receiptNumber).padStart(6,'0')}</button>:null})()}</div></div>)}
           </div>
 
-          <div id="parent-documents" className="arena-card bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3">
+          <div id="parent-documents" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black">{text('الصور والمستندات','Photos & documents')}</h3><button className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white" onClick={() => startUpload('document')}><Plus className="h-4 w-4"/>{text('إضافة مستند','Add document')}</button></div>
             <p className="text-xs text-slate-400">{text('يمكنك حذف الصور والمستندات التي رفعتها من هذا الحساب للاعب المحدد فقط.', 'You can delete only the photos and documents you uploaded from this account for the selected player.')}</p>
             {selectedDocuments.length===0 && <p className="text-sm text-slate-400">{text('لم تُرفع مستندات بعد.','No documents uploaded yet.')}</p>}
@@ -560,19 +580,19 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
               confirmLabel={fileCopy.delete} cancelLabel={fileCopy.cancel} />
           </div>
 
-          <div id="parent-attendance" className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
+          <div id="parent-attendance" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
             <div className="flex items-center gap-2"><CalendarCheck2 className="h-5 w-5 text-brand-600"/><div><h3 className="font-black">{text('آخر سجلات الحضور','Recent attendance')}</h3><p className="text-xs text-slate-500">{text('آخر الأنشطة المسجلة للاعب','Latest recorded player sessions')}</p></div></div>
             {playerAttendance.length===0?<p className="text-sm text-slate-500 py-1">{text('لا يوجد حضور مسجل حتى الآن.','No attendance has been recorded yet.')}</p>:[...playerAttendance].sort((a,b)=>b.sessionDate.localeCompare(a.sessionDate)).slice(0,5).map(a=><div key={a.id} className="border-t dark:border-slate-700 pt-3 flex items-center justify-between gap-3"><div><p className="font-bold text-sm">{a.sessionType==='match'?text('مباراة','Match'):text('تدريب','Training')}</p><p className="text-xs text-slate-500" dir="ltr">{a.sessionDate}</p></div><Badge color={a.status==='present'?'green':a.status==='absent'?'red':'amber'}>{a.status==='present'?text('حاضر','Present'):a.status==='absent'?text('غائب','Absent'):text('بعذر','Excused')}</Badge></div>)}
           </div>
 
-          <div id="parent-evaluations" className="arena-card bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3"><h3 className="font-black">{tr(lang).playerEvaluations}</h3>{playerEvaluations.length===0 && <p className="text-sm text-slate-400">{text('لا توجد تقييمات منشورة بعد.','No published evaluations yet.')}</p>}
+          <div id="parent-evaluations" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border dark:border-slate-700 rounded-2xl p-5 space-y-3"><h3 className="font-black">{tr(lang).playerEvaluations}</h3>{playerEvaluations.length===0 && <p className="text-sm text-slate-400">{text('لا توجد تقييمات منشورة بعد.','No published evaluations yet.')}</p>}
             <EvaluationProgressInsights evaluations={playerEvaluations} lang={lang} compact />
             {playerEvaluations.slice(0,5).map(ev => <EvaluationCard key={ev.id} ev={ev} player={selectedPlayer || undefined} lang={lang} />)}
           </div>
         </section>}
       </div>}
       <ParentActivities lang={lang} />
-      <div className="flex items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">{text('الطلبات', 'Requests')}</p><h2 className="mt-1 text-xl font-black">{text('طلبات التسجيل', 'Registration applications')}</h2></div></div>
+      <div id="parent-applications" tabIndex={-1} className="flex items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">{text('الطلبات', 'Requests')}</p><h2 className="mt-1 text-xl font-black">{text('طلبات التسجيل', 'Registration applications')}</h2></div></div>
       {!ready && !error && <p role="status">{text('جارٍ التحميل…', 'Loading…')}</p>}
       <section aria-label={text('رحلة الاشتراك','Subscription journey')} className="rounded-2xl border border-brand-200 bg-brand-50/50 p-4 dark:border-brand-900 dark:bg-brand-950/20">
         <h3 className="font-black text-slate-900 dark:text-white">{text('رحلة اشتراك ابنك','Your child’s subscription journey')}</h3>
