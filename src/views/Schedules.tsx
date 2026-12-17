@@ -793,7 +793,7 @@ function TrainingForm({
   const selectedDate = form.sessionDate ? trainingCalendar(form.sessionDate, selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate), 1)[0] : undefined;
   const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(form.sessionTime);
   const validSchedule = !!selectedDate && (!useSteps ? (!form.sessionTime || validTime) : validTime) && Number.isInteger(form.durationMinutes) && form.durationMinutes > 0;
-  const duplicate = otherSessions.some(item => item.sessionDate === form.sessionDate && item.title.trim().toLowerCase() === form.title.trim().toLowerCase() && item.durationMinutes === Number(form.durationMinutes));
+  const duplicate = otherSessions.some(item => item.sessionDate === form.sessionDate && (item.sessionTime?.slice(0, 5) || '') === form.sessionTime && item.title.trim().toLowerCase() === form.title.trim().toLowerCase() && item.durationMinutes === Number(form.durationMinutes));
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!editPlan || !selectedTeam || !form.title.trim() || !validSchedule || duplicate) return;
@@ -813,7 +813,14 @@ function TrainingForm({
       training?.id,
     );
 
-    } catch { setSaveError(lang === 'ar' ? 'تعذر حفظ التغيير. راجع الرسالة وحاول مجددًا.' : 'Could not save this change. Review the error and retry.'); }
+    } catch (error) {
+      const info = error as { code?: string; message?: string };
+      if (info?.code === '23505' && info.message?.includes('trainings_identical_session_uidx')) {
+        setSaveError(isAr ? 'هالحصة مسجّلة من قبل لنفس الفئة والموعد.' : 'This training is already scheduled for the same team and time.');
+      } else {
+        setSaveError(isAr ? 'تعذر حفظ التغيير. راجع الرسالة وحاول مجددًا.' : 'Could not save this change. Review the error and retry.');
+      }
+    }
     finally { setSaving(false); }
   };
 

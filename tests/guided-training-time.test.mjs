@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import ts from 'typescript';
 import { PGlite } from '@electric-sql/pglite';
 
-const path = new URL('../src/lib/db-mappers.ts', import.meta.url);
-const source = await readFile(path, 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-});
-const { mapTraining, trainingToRow } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+import { mapTraining, trainingToRow } from '../src/lib/db-mappers.ts';
 
 test('training clock time remains separate from its Bahrain calendar date and old rows read without a time', () => {
   const row = { id: 'test-1', team_id: 'demo', title: 'Test', session_date: '2026-12-18', duration_minutes: 60, objectives: '' };
