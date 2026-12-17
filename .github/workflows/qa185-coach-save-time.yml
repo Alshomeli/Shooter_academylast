@@ -35,9 +35,10 @@ jobs:
           npm run build
       - name: Save and reopen only the unique synthetic training
         env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
           QA_COACH: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
         run: |
-          env -u QA_COACH python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/tmp/qa185-preview.log 2>&1 &
+          env -u QA_COACH -u VITE_SUPABASE_ANON_KEY python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/tmp/qa185-preview.log 2>&1 &
           trap 'kill "$!" 2>/dev/null || true' EXIT
           curl -fsS --retry 8 --retry-connrefused 'http://127.0.0.1:4173/?view=login' -o /dev/null
           node --input-type=commonjs <<'JS'
@@ -88,12 +89,17 @@ jobs:
               const [auth]=await Promise.all([page.waitForResponse(r=>r.url().startsWith(test+'/auth/v1/token?')&&r.request().method()==='POST'),password.press('Enter')]);
               assert(auth.ok());
               const body=await auth.json();assert.equal(body.user?.id,'f51fd163-80b3-4eec-b06c-765413703c90');
-              authHeaders={apikey:auth.request().headers().apikey,Authorization:'Bearer '+body.access_token};
+              authHeaders={apikey:process.env.VITE_SUPABASE_ANON_KEY,Authorization:'Bearer '+body.access_token};
+              assert(authHeaders.apikey?.startsWith('sb_publishable_'));
               await group().waitFor();
               async function rows(){
                 const params=new URLSearchParams({select:'id,team_id,title,session_date,session_time,duration_minutes',title:'eq.'+title,team_id:'eq.'+team});
-                const res=await fetch(test+'/rest/v1/trainings?'+params,{headers:authHeaders});
-                assert(res.ok());return res.json();
+                const values=await page.evaluate(async ({url,headers})=>{
+                  const res=await fetch(url,{headers});
+                  return {ok:res.ok,status:res.status,data:res.ok?await res.json():[]};
+                },{url:test+'/rest/v1/trainings?'+params,headers:authHeaders});
+                if(!values.ok)console.log('Test read HTTP status: '+values.status);
+                assert(values.ok);return values.data;
               }
               stage='check unique synthetic identifier';
               console.log('QA fixture: '+title);
@@ -126,7 +132,7 @@ jobs:
               console.log('PASS stored one synthetic training at '+time+' Bahrain');
               stage='reload and reopen the exact training';
               await dashboard();await navigate('training','schedule');
-              const card=page.locator('div.group').filter({has:page.getByText(title,{exact:true})});
+              const card=page.locator('div.relative.rounded-2xl.overflow-hidden').filter({has:page.getByText(title,{exact:true})});
               await card.getByRole('button',{name:/^تعديل$|^Edit$/}).click();
               const edited=page.getByRole('heading',{name:/تعديل بيانات التدريب|Edit Training/}).locator('../..');
               const clock=edited.locator('input[type=time]');
