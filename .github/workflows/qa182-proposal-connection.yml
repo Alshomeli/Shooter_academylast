@@ -1,0 +1,47 @@
+name: PR 182 proposal connection check (test only)
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/qa182-proposal-connection.yml']
+permissions:
+  contents: read
+jobs:
+  connection:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53b9608a8a8a1e5632b02140d92962156a39b034
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compare SDK request header names with read-only preflight
+        run: |
+          node --input-type=module <<'JS'
+          import { createClient } from '@supabase/supabase-js';
+          const endpoint = 'https://isqsnmtfdsmokbzvktkc.supabase.co';
+          const origin = 'https://shooter-test-pr182.mohameedalshom719679.chatgpt.site';
+          let headerNames=[];
+          const client=createClient(endpoint,'sb_publishable_placeholder',{
+            auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+            global:{fetch:async (_url,opts)=>{
+             headerNames=[...new Headers(opts.headers).keys()].filter(n=>!['accept','accept-language','content-language'].includes(n));
+             return new Response('{"reply":"offline header capture only"}',{headers:{'content-type':'application/json'}});
+            }}
+          });
+          await client.functions.invoke('ai-management-assistant',{body:{persona:'training',question:'synthetic fixture',lang:'ar',research:false}});
+          if (!headerNames.includes('authorization')) throw Error('Did not capture the browser SDK setup');
+          const r=await fetch(endpoint+'/functions/v1/ai-management-assistant',{method:'OPTIONS',redirect:'manual',headers:{
+            Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':headerNames.join(',')
+          },signal:AbortSignal.timeout(20000)});
+          const allowed=(r.headers.get('access-control-allow-headers')||'').toLowerCase().split(',').map(x=>x.trim());
+          const methods=(r.headers.get('access-control-allow-methods')||'').split(',').map(x=>x.trim());
+          const replyOrigin=r.headers.get('access-control-allow-origin');
+          const missing=headerNames.filter(x=>!allowed.includes(x));
+          console.log(JSON.stringify({preflightStatus:r.status,sentHeaderNames:headerNames,missingHeaderNames:missing,originMatches:replyOrigin===origin,wildcardOrigin:replyOrigin==='*',postAllowed:methods.includes('POST')}));
+          if (!r.ok || missing.length || !(replyOrigin===origin || replyOrigin==='*') || !methods.includes('POST')) process.exitCode=1;
+          JS
