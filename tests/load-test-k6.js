@@ -4,7 +4,7 @@
 //   npx tsx scripts/seed-test-users.ts   # creates the accounts + tests/users.csv
 //   SUPABASE_URL=https://<ref>.supabase.co \
 //   SUPABASE_ANON_KEY=<anon-key> \
-//   APP_URL=https://shooter-academy-new-1vvk.bolt.host \
+//   APP_URL=http://127.0.0.1:4173 \
 //     k6 run tests/load-test-k6.js
 //
 // --- Before you raise the VU counts -------------------------------------------
@@ -30,9 +30,17 @@ import { check, sleep } from 'k6';
 import { SharedArray } from 'k6/data';
 import { Counter, Rate } from 'k6/metrics';
 
-const BASE_URL = __ENV.APP_URL || 'https://shooter-academy-new-1vvk.bolt.host';
+// Fail closed before loading test accounts. Never send test traffic to a deployed site.
+const BASE_URL = (__ENV.APP_URL || '').trim().replace(/\/$/, '');
 const SUPABASE_URL = (__ENV.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_ANON_KEY = __ENV.SUPABASE_ANON_KEY || '';
+if (!/^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(BASE_URL)) {
+  throw new Error('APP_URL must explicitly identify a local test frontend.');
+}
+if (SUPABASE_URL !== 'https://isqsnmtfdsmokbzvktkc.supabase.co') {
+  throw new Error('SUPABASE_URL must identify Shooter test, never production.');
+}
+
 
 const loginsOk = new Rate('logins_ok');
 const rateLimited = new Counter('auth_rate_limited');
