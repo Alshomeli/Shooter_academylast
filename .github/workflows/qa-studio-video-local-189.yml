@@ -25,7 +25,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm install --no-save --package-lock=false playwright@1.56.1
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --with-deps chrome
       - name: Start disposable local Auth, database and Storage
         run: |
           test ! -f supabase/.temp/project-ref
@@ -61,7 +61,7 @@ jobs:
            const origin='http://127.0.0.1:4173';
            app=spawn('node',['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4173','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:local,VITE_SUPABASE_ANON_KEY:key,VITE_ENABLE_FAMILY_RECEIPTS:'false'},stdio:'ignore'});
            for(let i=0;i<120;i++){try {if((await fetch(origin)).ok)break;}catch{}if(i===119)throw new Error('Local web app startup timed out');await new Promise(r=>setTimeout(r,150))}
-           browser=await chromium.launch();
+           browser=await chromium.launch({channel:'chrome'});
            const testPage=await browser.newPage({viewport:{width:390,height:844},locale:'ar-BH'});
            await testPage.addInitScript(session=>localStorage.setItem('sb-127-auth-token',JSON.stringify(session)),session);
            const initial=check(await api.storage.from('academy-content').list(),'Initial storage list');
@@ -77,8 +77,13 @@ jobs:
            await testPage.getByRole('button',{name:/إضافة محتوى|Add content/}).click();
            const picker=testPage.locator('input[type=file][accept="video/mp4"]');
            step='upload a real three-second video';
+           console.log('H264 browser support: '+await testPage.evaluate(()=>document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"')));
+           testPage.on('response',response=>{if(response.url().includes('/storage/v1/object/academy-content/')&&response.request().method()==='POST')console.log('Studio storage upload HTTP '+response.status());});
            await picker.setInputFiles('/tmp/studio-small.mp4');
-           await testPage.getByRole('status').filter({hasText:/تم رفع الملف|File uploaded/}).waitFor({timeout:20000});
+           const good=testPage.getByRole('status').filter({hasText:/تم رفع الملف|File uploaded/});
+           const uploadError=testPage.getByRole('alert').first();
+           await good.or(uploadError).waitFor({timeout:23000});
+           if(!await good.count())throw new Error('Studio upload message: '+(await uploadError.textContent()).trim());
            const after=check(await api.storage.from('academy-content').list(),'Uploaded storage list');
            assert.equal(after.length,initial.length+1,'Exactly one stored video is required');
            const item=after.find(x=>!initial.some(y=>y.name===x.name));
