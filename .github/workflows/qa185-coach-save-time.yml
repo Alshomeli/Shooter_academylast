@@ -1,0 +1,145 @@
+name: PR 185 coach saves one synthetic time
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/qa185-coach-save-time.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a388d8b6ccb482914d13ed8eed486c96bdba695c
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa185" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/qa185/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build exact PR against Shooter test only
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]]
+          test "$(git rev-parse HEAD)" = a388d8b6ccb482914d13ed8eed486c96bdba695c
+          npm run build
+      - name: Save and reopen only the unique synthetic training
+        env:
+          QA_COACH: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+        run: |
+          env -u QA_COACH python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/tmp/qa185-preview.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused 'http://127.0.0.1:4173/?view=login' -o /dev/null
+          node --input-type=commonjs <<'JS'
+          const assert=require('node:assert/strict');
+          const {chromium,devices}=require(process.env.RUNNER_TEMP+'/qa185/node_modules/playwright');
+          const origin='http://127.0.0.1:4173', test='https://isqsnmtfdsmokbzvktkc.supabase.co';
+          const team='qa139-t1', date='2026-12-19', time='18:35', title='QA185-time-'+process.env.GITHUB_RUN_ID;
+          const readRpc=['get_staff_private','get_parent_private','get_player_private','management_alert_summary','telegram_my_connection'];
+          let stage='start',blocked=0,auditSimulated=0,posts=0,authHeaders;
+          async function main(){
+            const browser=await chromium.launch();
+            const ctx=await browser.newContext({...devices['Galaxy S9+'],locale:'ar-BH',serviceWorkers:'block'});
+            try{
+              await ctx.route('**/*',route=>{
+                const request=route.request(),url=new URL(request.url()),method=request.method();
+                if([origin,test].includes(url.origin)&&['GET','HEAD','OPTIONS'].includes(method))return route.continue();
+                if(url.origin===test&&method==='POST'&&url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return route.continue();
+                if(url.origin===test&&method==='POST'&&readRpc.some(x=>url.pathname==='/rest/v1/rpc/'+x))return route.continue();
+                if(url.origin===test&&method==='POST'&&url.pathname==='/rest/v1/rpc/record_login_audit_log'){
+                  auditSimulated++;
+                  return route.fulfill({status:204,headers:{'access-control-allow-origin':origin}});
+                }
+                if(url.origin===test&&method==='POST'&&url.pathname==='/rest/v1/trainings'){
+                  const row=request.postDataJSON();
+                  if(posts===0&&!Array.isArray(row)&&/^training-[0-9]+$/.test(row?.id)&&row?.team_id===team&&row?.title===title&&row?.session_date===date&&row?.session_time===time&&row?.duration_minutes===60&&row?.objectives==='QA time check only'){
+                    posts++;return route.continue();
+                  }
+                }
+                if(url.origin===test&&['POST','PATCH','PUT','DELETE'].includes(method)){
+                  blocked++;
+                  const safePath=url.pathname.split('/').slice(0,5).join('/');
+                  if(/^\/(rest\/v1(?:\/rpc)?|auth\/v1|functions\/v1|storage\/v1)\/[a-z0-9_\-/]+$/i.test(safePath))
+                    console.log('BLOCKED '+method+' '+safePath+' at '+stage);
+                  else console.log('BLOCKED '+method+' unclassified endpoint at '+stage);
+                }
+                return route.abort();
+              });
+              const page=await ctx.newPage();page.setDefaultTimeout(15000);
+              const group=()=>page.getByRole('combobox',{name:/^المجال$|^Category$/});
+              const action=()=>page.getByRole('combobox',{name:/^الإجراء$|^Action$/});
+              const dashboard=async()=>{await page.goto(origin+'/?view=login');await group().waitFor();};
+              const navigate=async(g,a)=>{await group().selectOption(g);await action().selectOption(a);};
+              stage='sign in as synthetic coach';
+              await page.goto(origin+'/?view=login');
+              await page.locator('input[type=email]:visible').fill('qa139-coach-a@example.invalid');
+              const password=page.locator('input[type=password]:visible');
+              await password.fill(process.env.QA_COACH||'');
+              const [auth]=await Promise.all([page.waitForResponse(r=>r.url().startsWith(test+'/auth/v1/token?')&&r.request().method()==='POST'),password.press('Enter')]);
+              assert(auth.ok());
+              const body=await auth.json();assert.equal(body.user?.id,'f51fd163-80b3-4eec-b06c-765413703c90');
+              authHeaders={apikey:auth.request().headers().apikey,Authorization:'Bearer '+body.access_token};
+              await group().waitFor();
+              async function rows(){
+                const params=new URLSearchParams({select:'id,team_id,title,session_date,session_time,duration_minutes',title:'eq.'+title,team_id:'eq.'+team});
+                const res=await fetch(test+'/rest/v1/trainings?'+params,{headers:authHeaders});
+                assert(res.ok());return res.json();
+              }
+              stage='check unique synthetic identifier';
+              console.log('QA fixture: '+title);
+              assert.equal((await rows()).length,0);
+              stage='open add-training wizard';
+              await navigate('training','add');
+              const heading=page.getByRole('heading',{name:/إضافة تدريب جديد|Add New Training/});
+              await heading.waitFor();
+              const training=heading.locator('../..');
+              const next=training.getByRole('button',{name:/^التالي$|^Next$/});
+              await training.locator('select').first().selectOption(team);
+              await next.click();
+              stage='set Bahrain date and time';
+              await training.locator('input[type=date]').fill(date);
+              await training.locator('input[type=time]').fill(time);
+              await training.locator('input[type=number]').fill('60');
+              await next.click();
+              stage='save the sole synthetic training';
+              await training.getByRole('textbox',{name:/^العنوان$|^Title$/}).fill(title);
+              await training.locator('textarea').fill('QA time check only');
+              await training.getByRole('button',{name:/^حفظ$|^Save$/}).click();
+              await heading.waitFor({state:'hidden',timeout:18000});
+              assert.equal(posts,1);
+              stage='read stored training time';
+              const saved=await rows();
+              assert.equal(saved.length,1);
+              assert.equal(saved[0].session_date,date);
+              assert.equal(saved[0].session_time.slice(0,5),time);
+              assert.equal(saved[0].duration_minutes,60);
+              console.log('PASS stored one synthetic training at '+time+' Bahrain');
+              stage='reload and reopen the exact training';
+              await dashboard();await navigate('training','schedule');
+              const card=page.locator('div.group').filter({has:page.getByText(title,{exact:true})});
+              await card.getByRole('button',{name:/^تعديل$|^Edit$/}).click();
+              const edited=page.getByRole('heading',{name:/تعديل بيانات التدريب|Edit Training/}).locator('../..');
+              const clock=edited.locator('input[type=time]');
+              await clock.waitFor();
+              assert.equal(await clock.inputValue(),time);
+              assert.equal(await edited.locator('input[type=date]').inputValue(),date);
+              assert.equal(posts,1);assert.equal(blocked,0);
+              console.log('PASS reopened the same date and time from the coach UI; no other writes');
+            }catch(error){console.error('QA stopped at: '+stage+' ['+(error?.name||'Error')+']');process.exitCode=1;}
+            finally{
+              if(authHeaders) await fetch(test+'/auth/v1/logout?scope=local',{method:'POST',headers:authHeaders}).catch(()=>{});
+              await browser.close();
+            }
+          }
+          main().catch(()=>{console.error('Browser runner did not start');process.exitCode=1;});
+          JS
