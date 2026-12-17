@@ -116,7 +116,9 @@ Deno.serve(async (req) => {
 
   await serverClient
     .from("ai_action_requests")
-    .update({ status: "failed", error_code: "execution_timeout", execution_started_at: null })
+    // A timeout does not establish whether the business RPC committed.
+    // Preserve the execution claim until reconciliation; never advertise a safe retry.
+    .update({ error_code: "execution_outcome_uncertain" })
     .eq("user_id", userData.user.id)
     .eq("status", "executing")
     .lt("execution_started_at", staleExecutionIso);
