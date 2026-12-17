@@ -1,7 +1,7 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OFFICIAL_ORIGIN, officialRedirect } from './lib/official-site.ts';
-import { isPublicHome, isPublicJoin, isUnknownAppPath } from './lib/public-entry.ts';
+import { applyPublicJoinDocument, isPublicHome, isPublicJoin, isUnknownAppPath } from './lib/public-entry.ts';
 import { NotFound } from './components/NotFound.tsx';
 import { RootErrorBoundary } from './components/RootErrorBoundary.tsx';
 import { prefs } from './lib/preferences.ts';
@@ -48,7 +48,6 @@ if (home && !legal && !oauthConsent) {
   document.getElementById('academy-organization-schema')?.remove();
 }
 if (notFound) document.title = 'الصفحة غير موجودة | Shooter Academy';
-if (join) document.title = 'طلب الانضمام | Shooter Academy';
 if (legal) {
   document.title = legalPath === '/privacy' ? 'سياسة الخصوصية | أكاديمية شوتر' : 'الشروط والأحكام | أكاديمية شوتر';
   document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute(
@@ -62,6 +61,7 @@ if (legal) {
 // Resolve the initial locale without eagerly loading the public translation dictionary.
 const requestedLang = new URLSearchParams(window.location.search).get('lang');
 const initialLang = requestedLang === 'ar' || requestedLang === 'en' ? requestedLang : prefs.getLang();
+if (join) applyPublicJoinDocument(document, initialLang);
 
 // Do not mount Supabase on the old origin or consume a sign-in callback twice.
 const destination = officialRedirect(window.location);

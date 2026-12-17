@@ -27,3 +27,9 @@ export function isUnknownAppPath(pathname: string, search: string, hash: string)
   const path = pathname.replace(/\/+$/, '') || '/';
   return !KNOWN_APP_PATHS.has(path) && !hasAuthReturn(new URLSearchParams(search), hash);
 }
+
+export function applyPublicJoinDocument(document: Pick<Document, 'documentElement' | 'title'>, lang: 'ar' | 'en'): void {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.title = lang === 'ar' ? 'طلب الانضمام | Shooter Academy' : 'Join | Shooter Academy';
+}

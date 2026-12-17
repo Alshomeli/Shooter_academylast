@@ -1,0 +1,61 @@
+name: Public join language browser proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/public-join-language-proof.yml'
+      - 'src/main.tsx'
+      - 'src/lib/public-entry.ts'
+      - 'src/views/PublicJoin.tsx'
+permissions:
+  contents: read
+jobs:
+  bilingual-join:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      VITE_SUPABASE_URL: 'http://127.0.0.1:54321'
+      VITE_SUPABASE_ANON_KEY: 'bilingual-ui-fixture-not-an-api-key'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify both public join languages in Chromium
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort >/tmp/shooter-join-preview.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          const origin='http://127.0.0.1:4173';
+          let ready=false;
+          for(let i=0;i<60;i++){
+            try { if((await fetch(origin)).ok){ready=true;break;} } catch {}
+            await new Promise(r=>setTimeout(r,250));
+          }
+          assert.ok(ready,'Disposable preview did not start');
+          const browser=await chromium.launch();
+          try {
+            const ctx=await browser.newContext();
+            await ctx.route('**/*', r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+            for(const [path,lang,dir,title,heading] of [
+              ['/?view=join&lang=en&utm_source=fixture','en','ltr','Join | Shooter Academy','Join Shooter Academy'],
+              ['/join?lang=ar','ar','rtl','طلب الانضمام | Shooter Academy','طلب الانضمام لأكاديمية شوتر']
+            ]){
+              const page=await ctx.newPage();
+              await page.goto(origin+path);
+              await page.getByRole('heading',{name:heading,exact:true}).waitFor({timeout:12000});
+              assert.equal(await page.locator('html').getAttribute('lang'),lang);
+              assert.equal(await page.locator('html').getAttribute('dir'),dir);
+              assert.equal(await page.title(),title);
+              console.log('PASS',lang,'title, root language, and direction');
+              await page.close();
+            }
+          } finally { await browser.close(); }
+          JS
