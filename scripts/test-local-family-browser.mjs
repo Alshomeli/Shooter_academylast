@@ -85,12 +85,25 @@ try {
  const pay=()=>({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nsynthetic fixture only\n')});
  async function state(){const {data,error}=await admin.from('family_payment_receipts').select('id,status,proof_path,expected_amount').eq('parent_user_id',a.id).single();if(error)throw Error(error.message);return data;}
  async function getSubs(){const {data,error}=await admin.from('subscriptions').select('id,status').in('id',subIds);assert.equal(error,null);assert.equal(data.length,2);return data;}
+ // Check the same signed-in family before and after opting in. No upload in this check.
+ configureLocalFamilyPilot(parentId,false);
+ const closed=await open('parent',a);
+ await closed.getByRole('button',{name:'Later',exact:true}).click();
+ await closed.getByRole('button',{name:'Skip',exact:true}).click();
+ const eligibility=await a.client.rpc('family_receipt_pilot_eligible');
+ assert.equal(eligibility.error,null);
+ assert.equal(eligibility.data,false);
+ assert.equal(await closed.getByRole('button',{name:'Preview shared receipt (beta)'}).count(),0);
+ await closed.close();
+ configureLocalFamilyPilot(parentId,true);
+ console.log('PASS preview entry hidden with pilot off for the synthetic family');
  const p=await open('parent',a);
  // First-time parent can defer the separate individual-payment prompt.
  await p.getByRole('button',{name:'Later',exact:true}).click();
  await p.getByRole('button',{name:'Skip',exact:true}).click();
  await p.getByRole('button',{name:'Preview shared receipt (beta)'}).click();
  await p.getByText('2 subscriptions — 46.000 BHD',{exact:true}).waitFor();
+ console.log('PASS preview entry visible after enabling only the synthetic family');
  await p.getByLabel('Transfer date',{exact:true}).fill(periodStart);
  await p.locator('input[type=file]:visible').setInputFiles(pay());
  await p.getByRole('button',{name:'Submit receipt for manager review',exact:true}).click();
