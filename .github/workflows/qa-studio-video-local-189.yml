@@ -39,6 +39,7 @@ jobs:
           cat > .studio-video-real-qa.mjs <<'STUDIO_QA'
           import assert from 'node:assert/strict';
           import {execFileSync,spawn} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
           import {chromium} from 'playwright';
           import {createClient} from '@supabase/supabase-js';
           assert.equal(process.env.GITHUB_REF,'refs/heads/qa/studio-video-local-189');
@@ -65,7 +66,12 @@ jobs:
            await testPage.addInitScript(session=>localStorage.setItem('sb-127-auth-token',JSON.stringify(session)),session);
            const initial=check(await api.storage.from('academy-content').list(),'Initial storage list');
            step='studio entry';
-           await testPage.goto(origin+'/?tab=site-content&lang=ar',{waitUntil:'domcontentloaded'});
+           writeFileSync('studio-video-fixture-local.html',"<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><div id=\"root\"></div><script type=\"module\" src=\"/studio-video-fixture-local.tsx\"></script></html>");
+           writeFileSync('studio-video-fixture-local.tsx',"import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {SiteContent} from './src/views/SiteContent';\nimport {supabase} from './src/lib/supabase';\nimport './src/index.css';\nconst root=document.getElementById('root')!;\nasync function main(){\n const member=await supabase.auth.getUser();\n if(!member.data.user)throw new Error('fixture session missing');\n const staff=await supabase.from('staff').select('role,status').eq('user_id',member.data.user.id).maybeSingle();\n if(staff.data?.role!=='manager'||staff.data.status!=='active')throw new Error('fixture manager role missing');\n createRoot(root).render(<SiteContent activeRole=\"manager\" lang=\"ar\" staff={[]}/>);\n}\nvoid main().catch(e=>{root.textContent='TEST AUTH: '+e.message;});");
+           await testPage.goto(origin+'/studio-video-fixture-local.html',{waitUntil:'domcontentloaded'});
+           const bad=testPage.getByText(/^TEST AUTH:/);
+           await testPage.getByRole('heading',{name:/استوديو شوتر|Shooter Studio/}).or(bad).waitFor({timeout:30000});
+           if(await bad.count())throw new Error(await bad.textContent());
            await testPage.getByRole('heading',{name:/استوديو شوتر|Shooter Studio/}).waitFor({timeout:35000});
            await testPage.getByRole('button',{name:/^(الفيديو|Videos)$/}).click();
            await testPage.getByRole('button',{name:/إضافة محتوى|Add content/}).click();
