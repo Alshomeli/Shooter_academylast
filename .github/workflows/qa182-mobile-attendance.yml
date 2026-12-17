@@ -1,0 +1,56 @@
+name: Shooter test mobile attendance QA 182
+on:
+  push:
+    branches: [qa/shooter-test-attendance-182]
+    paths: ['.github/workflows/qa182-mobile-attendance.yml']
+permissions:
+  contents: read
+concurrency:
+  group: shooter-test-attendance-qa182
+  cancel-in-progress: false
+jobs:
+  attendance:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/qa/shooter-test-attendance-182'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify only the two QA files differ from PR 182
+        run: |
+          git fetch --depth=1 origin 53b9608a8a8a1e5632b02140d92962156a39b034
+          test "$(git diff --name-only FETCH_HEAD HEAD | sort)" = "$(printf '%s\n' .github/workflows/qa182-mobile-attendance.yml scripts/qa182-mobile-attendance.mjs)"
+          node --check scripts/qa182-mobile-attendance.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium for the mobile viewport
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa182" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/qa182/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build only against Shooter test
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]]
+          npm run build
+      - name: Save and verify test attendance from mobile UI
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          QA_MANAGER: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+          QA_COACH: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+          QA_GOALKEEPER: ${{ secrets.SHOOTER_TEST_GOALKEEPER_PASSWORD }}
+        run: |
+          env -u QA_MANAGER -u QA_COACH -u QA_GOALKEEPER npm run preview -- --host 127.0.0.1 --port 4173 --strictPort >/tmp/qa182-preview.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for i in {1..25}; do
+            curl -fsS 'http://127.0.0.1:4173/?view=login' -o /dev/null 2>/dev/null && break
+            sleep 1
+          done
+          curl -fsS 'http://127.0.0.1:4173/?view=login' -o /dev/null
+          node scripts/qa182-mobile-attendance.mjs
