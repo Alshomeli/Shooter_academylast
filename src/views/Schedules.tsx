@@ -771,8 +771,7 @@ function TrainingForm({
               className={inputCls}
               required
             >
-              {guidedNew && <option value="">{isAr ? 'اختر الفئة' : 'Select a category'}</option>}
-              {!guidedNew && teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
+              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
               {teams.filter(tm => tm.status !== 'inactive' || tm.id === training?.teamId).map((tm) => (
                 <option key={tm.id} value={tm.id}>
                   {tm.name} — {tm.ageGroup}
