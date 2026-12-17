@@ -22,6 +22,10 @@ const button='inline-flex items-center justify-center gap-2 rounded-lg bg-red-70
 export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;staff:Staff[]}) {
   const ar=lang==='ar';
   const [studioSection,setStudioSection]=useState<StudioSection|null>(null);
+  const [studioScroll,setStudioScroll]=useState<{id:string}|null>(null);
+  useEffect(()=>{
+    if(studioScroll)document.getElementById(studioScroll.id)?.scrollIntoView({block:'nearest'});
+  },[studioScroll]);
   const [kind,setKind]=useState<ContentKind>('news');
   const [items,setItems]=useState<ContentItem[]>([]);
   const [archivedItems,setArchivedItems]=useState<ContentItem[]>([]);
@@ -249,7 +253,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
     setStudioSection(section);
     const target=section==='about'||section==='programs'?'studio-inline-editor'
       :section==='contact'?'home-section-contact':'studio-content-editor';
-    requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({block:'nearest'}));
+    setStudioScroll({id:target});
   };
   return <section className="min-w-0 space-y-5" dir={ar?'rtl':'ltr'}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{ar?'إدارة الموقع':'Website content'}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{ar?'المسودات خاصة. التعديلات تظهر للزوار بعد النشر فقط.':'Drafts are private. Visitors see changes only after publishing.'}</p></div><a href="/" target="_blank" rel="noopener noreferrer" className={button}><Globe size={16}/>{ar?'فتح الموقع':'Open website'}</a></div>
