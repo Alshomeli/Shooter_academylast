@@ -99,6 +99,18 @@ try {
  assert.ok((await getSubs()).every(x=>x.status==='unpaid'));
  assert.equal((await a.client.storage.from('payment-proofs').download(first.proof_path)).error,null);
  assert.ok((await other.client.storage.from('payment-proofs').download(first.proof_path)).error);
+ const noManagerReview = await a.client.rpc('review_family_payment_receipt', {
+   p_receipt_id: first.id, p_decision: 'needs_info', p_note: 'Synthetic role check',
+ });
+ assert.match(noManagerReview.error?.message || '', /manager/i, 'A parent cannot run manager review');
+ assert.equal((await state()).status, 'pending');
+ const noForeignCorrection = await other.client.rpc('resubmit_family_payment_receipt', {
+   p_receipt_id: first.id, p_proof_path: first.proof_path, p_transfer_date: periodStart,
+ });
+ assert.ok(noForeignCorrection.error, 'Unrelated parent cannot change this receipt');
+ assert.equal((await state()).status, 'pending');
+ console.log('PASS parent role cannot review and unrelated parent cannot correct a receipt');
+
  console.log('PASS browser parent upload reached real private Supabase; both subscriptions still unpaid before review');
  configureLocalFamilyPilot(parentId,false);
  const managerPage=await open('manager',manager);
