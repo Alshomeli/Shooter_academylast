@@ -1,0 +1,25 @@
+const {PGlite}=require('@electric-sql/pglite');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+(async()=>{
+const db=new PGlite();
+await db.exec("create schema internal;create schema storage;create role anon;create role authenticated;create table public.academy_content_drafts(id uuid primary key,kind text,payload jsonb,version integer);create table public.academy_content_public(id uuid primary key,kind text,payload jsonb);create table storage.objects(id uuid,bucket_id text,name text,version text);");
+await db.exec(fs.readFileSync(require('node:path').join(__dirname,'fixtures','studio-video-attestation-prototype.sql'),'utf8'));
+const id='10000000-0000-4000-8000-000000000001', obj='20000000-0000-4000-8000-000000000002', link='30000000-0000-4000-8000-000000000003';
+const payload={video_path:'fixture.mp4'};
+await db.query("insert into public.academy_content_drafts values($1,'video',$2,1)",[id,payload]);
+await db.query("insert into storage.objects values($1,'academy-content','fixture.mp4','ver1')",[obj]);
+const publish=(pk,p)=>db.query("insert into public.academy_content_public values($1,'video',$2) on conflict(id) do update set payload=excluded.payload",[pk,p]);
+const attest=(duration)=>db.query("insert into internal.studio_video_attestations values($1,1,$2,'ver1',$3)",[id,obj,duration]);
+await publish(link,{video:'https://example.invalid/clip'}); console.log('linked video PASS');
+await assert.rejects(publish(id,payload),{code:'55000'}); console.log('unverified upload rejected PASS');
+await assert.rejects(attest(46000),{code:'23514'}); console.log('above 45 seconds rejected PASS');
+await attest(45000);await publish(id,payload); console.log('verified 45 seconds accepted PASS');
+await db.exec("update public.academy_content_drafts set version=2;");
+await assert.rejects(publish(id,payload),{code:'55000'}); console.log('old draft verification rejected PASS');
+await db.exec("update public.academy_content_drafts set version=1;update storage.objects set version='ver2';");
+await assert.rejects(publish(id,payload),{code:'55000'}); console.log('old object verification rejected PASS');
+const perms=await db.query("select has_table_privilege('authenticated','internal.studio_video_attestations','INSERT') as can_insert");
+assert.equal(perms.rows[0].can_insert,false);console.log('browser role cannot write attestation PASS');
+await db.close();
+})().catch(e=>{console.error(e);process.exitCode=1;});
