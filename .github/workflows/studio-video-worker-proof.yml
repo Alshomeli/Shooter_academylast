@@ -6,6 +6,7 @@ on:
       - '.github/workflows/studio-video-worker-proof.yml'
       - 'tests/fixtures/studio-video-*-prototype.*'
       - 'tests/studio-video-*-prototype.cjs'
+      - 'tests/studio-video-storage-prototype.mjs'
   workflow_dispatch:
 
 permissions:
@@ -34,3 +35,43 @@ jobs:
         run: |
           node tests/studio-video-attestation-prototype.cjs
           node tests/studio-video-worker-integration-prototype.cjs
+
+  disposable-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install test tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Start disposable Supabase, never a linked project
+        run: |
+          test ! -f supabase/.temp/project-ref
+          npx --yes supabase@2 start -x studio,imgproxy,inbucket,edge-runtime,realtime,logflare,vector,supavisor,postgres-meta
+      - name: Verify private upload and publication guard
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync, spawnSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          const raw=execFileSync('npx',['--yes','supabase@2','status','-o','env'],{encoding:'utf8'});
+          const env=Object.fromEntries(raw.split('\n').filter(l=>/^[A-Z_]+=/.test(l)).map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1).trim().replace(/^"|"$/g,'')]));
+          assert.match(env.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/);
+          assert.ok(env.ANON_KEY || env.PUBLISHABLE_KEY);
+          assert.ok(env.SERVICE_ROLE_KEY || env.SECRET_KEY);
+          const run=spawnSync(process.execPath,['tests/studio-video-storage-prototype.mjs'],{stdio:'inherit',env:{PATH:process.env.PATH,STUDIO_LOCAL_API:'http://127.0.0.1:54321',STUDIO_LOCAL_ANON:env.ANON_KEY||env.PUBLISHABLE_KEY,STUDIO_LOCAL_ADMIN:env.SERVICE_ROLE_KEY||env.SECRET_KEY}});
+          process.exitCode=run.status ?? 1;
+          JS
+      - name: Remove disposable services and synthetic data
+        if: always()
+        run: npx --yes supabase@2 stop --no-backup || true
