@@ -23,12 +23,12 @@ interface DashboardProps {
   parents: Parent[];
   evaluations: PlayerEvaluation[];
   setCurrentTab: (v: ViewId) => void;
-  onManagerApproval?: (entry: 'registration' | 'proofs') => void;
+  onManagerAction?: (entry: 'registration' | 'proofs' | 'new-evaluation' | 'new-match') => void;
   activeRole: Role;
   lang: Lang;
 }
 
-export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, onManagerApproval, activeRole, lang }: DashboardProps) {
+export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, onManagerAction, activeRole, lang }: DashboardProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const MONTHS = monthsArray(lang);
@@ -152,10 +152,18 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           : (isAr ? 'نظرة على اللاعبين والاشتراكات والمتابعة اليومية' : 'Overview of players, subscriptions, and daily follow-up')
       } />
 
-      {activeRole === 'manager' && onManagerApproval && <QuickActionMenu lang={lang} groups={[
+      {activeRole === 'manager' && onManagerAction && <QuickActionMenu lang={lang} groups={[
         { id:'approvals', label:isAr ? 'الموافقات' : 'Approvals', icon:ShieldCheck, actions:[
-          { id:'registration', label:isAr ? 'طلبات التسجيل' : 'Registration requests', icon:Users, run:() => onManagerApproval('registration') },
-          { id:'proofs', label:isAr ? 'إثباتات الدفع' : 'Payment proofs', icon:Receipt, run:() => onManagerApproval('proofs') },
+          { id:'registration', label:isAr ? 'طلبات التسجيل' : 'Registration requests', icon:Users, run:() => onManagerAction('registration') },
+          { id:'proofs', label:isAr ? 'إثباتات الدفع' : 'Payment proofs', icon:Receipt, run:() => onManagerAction('proofs') },
+        ] },
+        { id:'evaluations', label:isAr ? 'التقييمات' : 'Evaluations', icon:Award, actions:[
+          { id:'new-evaluation', label:isAr ? 'إضافة تقييم' : 'Add evaluation', icon:Target, run:() => onManagerAction('new-evaluation') },
+          { id:'review-evaluations', label:isAr ? 'مراجعة التقييمات' : 'Review evaluations', icon:Award, run:() => setCurrentTab('evaluations') },
+        ] },
+        { id:'matches', label:isAr ? 'المباريات' : 'Matches', icon:Trophy, actions:[
+          { id:'new-match', label:isAr ? 'إضافة مباراة' : 'Add match', icon:Calendar, run:() => onManagerAction('new-match') },
+          { id:'review-matches', label:isAr ? 'عرض المباريات' : 'View matches', icon:Trophy, run:() => setCurrentTab('schedules') },
         ] },
       ]}/>}
 

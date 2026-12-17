@@ -12,6 +12,7 @@ import { db } from '@/lib/store';
 import { PageHeader, Badge, EmptyState, inputCls } from '@/components/ui';
 
 interface Props {
+  startNewEvaluation?: boolean;
   evaluations: PlayerEvaluation[];
   players: Player[];
   teams: Team[];
@@ -35,7 +36,7 @@ function formatDelta(current: number | null, previous: number | null) {
   return `${delta > 0 ? '+' : ''}${delta.toFixed(1)}`;
 }
 
-export function Evaluations({ evaluations, players, teams, staff, activeRole, lang, onRefresh }: Props) {
+export function Evaluations({ evaluations, players, teams, staff, activeRole, lang, onRefresh, startNewEvaluation = false }: Props) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [coachKind, setCoachKind] = useState<EvaluationKind | null>(null);
@@ -58,7 +59,8 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
     return () => { cancelled = true; };
   }, [activeRole, kindRequest]);
 
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(startNewEvaluation && activeRole === 'manager');
+  const [guidedNew, setGuidedNew] = useState(startNewEvaluation && activeRole === 'manager');
   const [filterTeam, setFilterTeam] = useState('');
   const [filterStatus, setFilterStatus] = useState<'' | 'draft' | 'published'>('');
   const [filterPeriod, setFilterPeriod] = useState('');
@@ -140,8 +142,9 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
     [latestPublishedByPlayer, today],
   );
 
-  const openNew = () => { setForm({ ...emptyEvaluation(academyToday()), evaluationType: activeRole === 'manager' ? filterKind : coachKind || 'outfield' }); setShowForm(true); setError(''); };
+  const openNew = () => { setGuidedNew(false); setForm({ ...emptyEvaluation(academyToday()), evaluationType: activeRole === 'manager' ? filterKind : coachKind || 'outfield' }); setShowForm(true); setError(''); };
   const openEdit = (ev: PlayerEvaluation) => {
+    setGuidedNew(false);
     const draft = draftFromEvaluation(ev);
     const kind = ev.templateVersion === 2 ? ev.evaluationType || 'outfield' : activeRole === 'manager' ? filterKind : coachKind || 'outfield';
     const keys = new Set(evaluationCriteria(kind).map(c => c.key));
@@ -169,7 +172,7 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
   };
 
   if (showForm) return <PdfEvaluationForm form={form} setForm={setForm} players={activePlayers}
-    teams={teams} lang={lang} saving={saving} error={error} canChooseKind={activeRole === 'manager'}
+    teams={teams} lang={lang} saving={saving} error={error} canChooseKind={activeRole === 'manager'} guidedNew={guidedNew && activeRole === 'manager'}
     onSave={handleSave} onClose={() => setShowForm(false)} />;
 
   return (

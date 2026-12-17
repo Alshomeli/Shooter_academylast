@@ -9,6 +9,7 @@ import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, SaveButt
 import { tr, statusLabel } from '@/lib/i18n';
 
 interface SchedulesProps {
+  startNewMatch?: boolean;
   matches: Match[];
   trainings: Training[];
   teams: Team[];
@@ -62,7 +63,7 @@ const RESULT_STYLES: Record<
 
 /* ===================================================================== */
 export function Schedules({
-  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang,
+  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false,
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
@@ -71,7 +72,8 @@ export function Schedules({
   const canEdit = activeRole === 'manager' || activeRole === 'coach';
 
   /* match modal / delete state */
-  const [showMatch, setShowMatch] = useState(false);
+  const [showMatch, setShowMatch] = useState(startNewMatch && activeRole === 'manager');
+  const [guidedMatch, setGuidedMatch] = useState(startNewMatch && activeRole === 'manager');
   const [editMatch, setEditMatch] = useState<Match | null>(null);
   const [deleteMatchId, setDeleteMatchId] = useState<string | null>(null);
 
@@ -131,7 +133,7 @@ export function Schedules({
       <PageHeader title={t.schedules} subtitle={isAr ? 'جدولة المباريات والتدريبات وإدارة نتائج الفرق' : 'Schedule matches and trainings, manage team results'}>
         {canEdit && tab === 'matches' && (
           <button
-            onClick={() => setShowMatch(true)}
+            onClick={() => { setGuidedMatch(false); setShowMatch(true); }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-bold shadow-sm transition cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -466,6 +468,7 @@ export function Schedules({
       {(showMatch || editMatch) && (
         <MatchForm
           match={editMatch}
+          guidedNew={guidedMatch && !editMatch && activeRole === 'manager'}
           teams={teams}
           onSave={handleSaveMatch}
           onClose={() => {
@@ -515,12 +518,14 @@ export function Schedules({
 /* ===================================================================== */
 function MatchForm({
   match,
+  guidedNew = false,
   teams,
   onSave,
   onClose,
   lang,
 }: {
   match: Match | null;
+  guidedNew?: boolean;
   teams: Team[];
   onSave: (data: Omit<Match, 'id'>, id?: string) => void;
   onClose: () => void;
@@ -530,7 +535,7 @@ function MatchForm({
   const isAr = lang === 'ar';
   const [form, setForm] = useState({
     version: match?.version,
-    teamId: match?.teamId || teams.find(tm => tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper')?.id || '',
+    teamId: match?.teamId || (!guidedNew ? teams.find(tm => tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper')?.id : '') || '',
     opponent: match?.opponent || '',
     matchDate: match?.matchDate ? toLocalDatetime(match.matchDate) : '',
     location: match?.location || '',
@@ -542,6 +547,7 @@ function MatchForm({
   });
 
   const isScheduled = form.result === 'scheduled';
+  const showMatchDetails = !guidedNew || Boolean(form.teamId);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -584,7 +590,8 @@ function MatchForm({
               className={inputCls}
               required
             >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
+              {guidedNew && <option value="">{isAr ? 'اختر الفئة' : 'Select a category'}</option>}
+              {!guidedNew && teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
               {teams.filter(tm => (tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper') || tm.id === match?.teamId).map((tm) => (
                 <option key={tm.id} value={tm.id}>
                   {tm.name} — {tm.ageGroup}
@@ -593,6 +600,7 @@ function MatchForm({
             </select>
           </Field>
 
+          {showMatchDetails && <>
           <Field label={t.opponent}>
             <input
               value={form.opponent}
@@ -635,10 +643,11 @@ function MatchForm({
               <option value="draw">{t.draw}</option>
             </select>
           </Field>
+          </>}
         </div>
 
         {/* score fields — hidden when scheduled */}
-        {!isScheduled && (
+        {showMatchDetails && !isScheduled && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
             <Field label={t.academyScore}>
               <input
@@ -673,7 +682,7 @@ function MatchForm({
           </div>
         )}
 
-        <Field label={t.notes}>
+        {showMatchDetails && <Field label={t.notes}>
           <textarea
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -681,7 +690,7 @@ function MatchForm({
             rows={3}
             className={`${inputCls} resize-none`}
           />
-        </Field>
+        </Field>}
 
         <div className="flex gap-2 justify-end pt-2">
           <button
@@ -691,7 +700,7 @@ function MatchForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          {showMatchDetails && <SaveButton loading={saving}>{t.save}</SaveButton>}
         </div>
       </form>
     </Modal>
@@ -762,7 +771,8 @@ function TrainingForm({
               className={inputCls}
               required
             >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
+              {guidedNew && <option value="">{isAr ? 'اختر الفئة' : 'Select a category'}</option>}
+              {!guidedNew && teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
               {teams.filter(tm => tm.status !== 'inactive' || tm.id === training?.teamId).map((tm) => (
                 <option key={tm.id} value={tm.id}>
                   {tm.name} — {tm.ageGroup}
