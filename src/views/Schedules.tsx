@@ -4,11 +4,15 @@ import {
   CalendarDays, Dumbbell, Trophy, Plus, Edit2, Trash2, Clock, MapPin,
   Target, Users, FileText, Play, Flag,
 } from 'lucide-react';
-import type { Match, Training, Team, Player, Lang, Role } from '@/types';
+import type { Match, Training, Team, Player, PlayerEvaluation, Lang, Role } from '@/types';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, SaveButton } from '@/components/ui';
 import { tr, statusLabel } from '@/lib/i18n';
+import { askManagementAI } from '@/lib/ai-assistant';
+import { TRAINING_TOPICS, buildTrainingProposalPrompt, parseTrainingProposal } from '@/lib/training-proposal';
 
 interface SchedulesProps {
+  allowManagerTrainingProposal?: boolean;
+  evaluations?: PlayerEvaluation[];
   startNewMatch?: boolean;
   startNewTraining?: boolean;
   matches: Match[];
@@ -64,7 +68,7 @@ const RESULT_STYLES: Record<
 
 /* ===================================================================== */
 export function Schedules({
-  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false, startNewTraining = false,
+  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false, startNewTraining = false, allowManagerTrainingProposal = false, evaluations = [],
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
@@ -484,6 +488,9 @@ export function Schedules({
       {(showTraining || editTraining) && (
         <TrainingForm
           training={editTraining}
+          allowProposal={allowManagerTrainingProposal && activeRole === 'manager' && !editTraining}
+          trainings={trainings}
+          evaluations={evaluations}
           guidedNew={guidedTraining && !editTraining && activeRole === 'manager'}
           teams={teams}
           onSave={handleSaveTraining}
@@ -715,6 +722,9 @@ function MatchForm({
 /* ===================================================================== */
 function TrainingForm({
   training,
+  allowProposal,
+  trainings,
+  evaluations,
   guidedNew = false,
   teams,
   onSave,
@@ -722,6 +732,9 @@ function TrainingForm({
   lang,
 }: {
   training: Training | null;
+  allowProposal: boolean;
+  trainings: Training[];
+  evaluations: PlayerEvaluation[];
   guidedNew?: boolean;
   teams: Team[];
   onSave: (data: TrainingForm, id?: string) => void;
@@ -741,6 +754,50 @@ function TrainingForm({
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+
+  const [proposalPending, setProposalPending] = useState(false);
+  const [proposalResult, setProposalResult] = useState<{
+    context: string;
+    proposal?: ReturnType<typeof parseTrainingProposal>;
+    local?: boolean;
+  } | null>(null);
+  const proposalTeam = teams.find(team => team.id === form.teamId);
+  const proposalContext = JSON.stringify([form.teamId, form.sessionDate, form.durationMinutes, lang]);
+  const proposalDurationValid = Number.isInteger(form.durationMinutes) && form.durationMinutes >= 30 && form.durationMinutes <= 120;
+  const readyForProposal = Boolean(proposalTeam && form.sessionDate && proposalDurationValid);
+  const currentResult = proposalResult?.context === proposalContext ? proposalResult : null;
+  const activeProposal = currentResult?.proposal;
+
+  async function requestProposal() {
+    if (!allowProposal || !proposalTeam || !readyForProposal || proposalPending || saving) return;
+    setProposalPending(true);
+    setProposalResult(null);
+    try {
+      const prompt = buildTrainingProposalPrompt({
+        teamId: proposalTeam.id, ageGroup: proposalTeam.ageGroup, date: form.sessionDate,
+        duration: form.durationMinutes, sessions: trainings, evaluations, ar: isAr,
+      });
+      const response = await askManagementAI('training', prompt, lang, { research: false });
+      const proposal = parseTrainingProposal(response.reply);
+      if (!proposal.body) throw new Error('Empty proposal');
+      setProposalResult({ context: proposalContext, proposal, local: response.provider === 'local' });
+    } catch {
+      setProposalResult({ context: proposalContext });
+    } finally {
+      setProposalPending(false);
+    }
+  }
+
+  function useProposal() {
+    if (!activeProposal || !allowProposal || saving) return;
+    const topic = TRAINING_TOPICS.find(item => item.id === activeProposal.topicId);
+    setForm(previous => ({
+      ...previous,
+      title: previous.title.trim() || (topic ? (isAr ? topic.ar : topic.en) : ''),
+      objectives: activeProposal.body,
+    }));
+    setProposalResult(null);
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -821,6 +878,21 @@ function TrainingForm({
           </Field>
           </>}
         </div>
+
+        {allowProposal && form.teamId && <section aria-label={isAr ? 'اقتراح بالذكاء الاصطناعي' : 'AI training suggestion'} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+          <button type="button" disabled={!readyForProposal || proposalPending || saving} onClick={() => void requestProposal()} className="w-full rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">
+            {proposalPending ? (isAr ? 'جاري إعداد المقترح…' : 'Preparing proposal…') : (isAr ? 'اقترح لي حصة' : 'Suggest a session')}
+          </button>
+          {!readyForProposal && <p className="text-xs text-slate-500">{isAr ? 'اختر التاريخ ومدة من 30 إلى 120 دقيقة.' : 'Choose a date and duration of 30–120 minutes.'}</p>}
+          {currentResult && !activeProposal && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{isAr ? 'تعذر إنشاء الاقتراح. تابع يدويًا أو حاول مجددًا.' : 'Unable to generate a suggestion. Continue manually or retry.'}</p>}
+          {activeProposal && <div className="space-y-2">
+            <p className="text-sm font-bold">{currentResult.local ? (isAr ? 'مقترح عام بديل' : 'General fallback proposal') : (isAr ? 'مقترح للمراجعة قبل الاعتماد' : 'Proposal for review before approval')}</p>
+            <p className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-sm">{activeProposal.body}</p>
+            <button type="button" disabled={saving} onClick={useProposal} className="rounded-lg border border-brand-500 px-3 py-2 text-sm font-bold">
+              {isAr ? 'استخدام المقترح بدل الأهداف الحالية' : 'Use suggestion in place of current objectives'}
+            </button>
+          </div>}
+        </section>}
 
         {(!guidedNew || form.teamId) && <Field label={t.objectives}>
           <textarea

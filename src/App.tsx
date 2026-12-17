@@ -584,7 +584,7 @@ export default function App() {
       case 'attendance':
         return <AttendanceView players={data.players} teams={sessionTeams} matches={data.matches} trainings={data.trainings} attendance={data.attendance} onAttendanceChange={saveAttendance} activeRole={activeRole} lang={lang} />;
       case 'schedules':
-        return <Schedules startNewTraining={isManagerWorkspace && managerEntry === 'new-training'} startNewMatch={isManagerWorkspace && managerEntry === 'new-match'} matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
+        return <Schedules allowManagerTrainingProposal={isManagerWorkspace} evaluations={data.evaluations} startNewTraining={isManagerWorkspace && managerEntry === 'new-training'} startNewMatch={isManagerWorkspace && managerEntry === 'new-match'} matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
       case 'tournaments':
         return <Tournaments tournaments={data.tournaments} onTournamentsChange={saveTournaments} activeRole={activeRole} lang={lang} />;
       case 'evaluations':
