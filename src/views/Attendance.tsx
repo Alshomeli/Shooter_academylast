@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { assertNewAttendance } from '@/lib/attendance-identity';
+import { attendanceCategoryId, attendanceRoster, canSelectAttendanceCategory } from '@/lib/attendance-roster';
 import { academyToday } from '@/lib/report-dates';
 import { errorMessage } from '@/lib/registration';
 import {
@@ -48,7 +49,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       .filter((a) => {
         const player = playerById(a.playerId);
         if (!player) return false;
-        if (teamFilter !== 'all' && player.teamId !== teamFilter) return false;
+        if (teamFilter !== 'all' && attendanceCategoryId(a, player, trainings, matches) !== teamFilter) return false;
         if (typeFilter !== 'all' && a.sessionType !== typeFilter) return false;
         if (dateFilter && a.sessionDate !== dateFilter) return false;
         if (search && !player.name.includes(search)) return false;
@@ -56,7 +57,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       })
       .sort((a, b) => (a.sessionDate < b.sessionDate ? 1 : a.sessionDate > b.sessionDate ? -1 : 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attendance, players, teamFilter, typeFilter, dateFilter, search]);
+  }, [attendance, players, trainings, matches, teamFilter, typeFilter, dateFilter, search]);
 
   const kpis = useMemo(() => {
     const total = attendance.length;
@@ -234,7 +235,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
                       </td>
                       <td className="py-3 px-4">
                         <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          {player ? teamName(player.teamId) : '—'}
+                          {player ? teamName(attendanceCategoryId(a, player, trainings, matches)) : '—'}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -320,7 +321,7 @@ function BatchAttendanceForm({
   matches: Match[];
   trainings: Training[];
   defaultDate: string;
-  onSave: (records: Omit<Attendance, 'id'>[]) => void;
+  onSave: (records: Omit<Attendance, 'id'>[]) => Promise<void>;
   onClose: () => void;
   lang: Lang;
 }) {
@@ -335,19 +336,34 @@ function BatchAttendanceForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const selectableTeams = useMemo(() => teams.filter(team => canSelectAttendanceCategory(team, trainings)), [teams, trainings]);
+  const selectedTeam = selectableTeams.find(team => team.id === teamId);
   const teamPlayers = useMemo(
-    () => players.filter((p) => p.teamId === teamId),
-    [players, teamId],
+    () => attendanceRoster(selectedTeam, players, trainings),
+    [players, selectedTeam, trainings],
   );
 
   const availableSessions = useMemo(() => {
-    if (!teamId) return [];
+    if (!selectedTeam) return [];
     const trainingSessions = trainings.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'training' as const, date: x.sessionDate, label: x.title }));
-    const matchSessions = matches.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
+    const matchSessions = matches.filter((x) => selectedTeam.categoryKind !== 'goalkeeper' && x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
     return [...trainingSessions, ...matchSessions].sort((a, b) => b.date.localeCompare(a.date));
-  }, [teamId, trainings, matches, isAr]);
+  }, [teamId, selectedTeam, trainings, matches, isAr]);
 
   const markedCount = Object.keys(marks).length;
+  const canLeaveDraft = () => !saving && (
+    (markedCount === 0 && notes.length === 0) || window.confirm(isAr
+      ? 'عندك حضور أو ملاحظات غير محفوظة. اختر موافق لتجاهلها، أو إلغاء للرجوع وحفظها.'
+      : 'You have unsaved attendance marks or notes. Choose OK to discard them, or Cancel to go back and save.')
+  );
+  const clearDraft = () => {
+    setMarks({});
+    setNotes('');
+    setSaveError('');
+  };
+  const handleClose = () => {
+    if (canLeaveDraft()) onClose();
+  };
   const presentCount = Object.values(marks).filter((s) => s === 'present').length;
   const absentCount = Object.values(marks).filter((s) => s === 'absent').length;
   const excusedCount = Object.values(marks).filter((s) => s === 'excused').length;
@@ -373,6 +389,14 @@ function BatchAttendanceForm({
     });
   };
 
+  const markRemainingPresent = () => {
+    setMarks(prev => {
+      const next = {...prev};
+      teamPlayers.forEach(player => { if (!next[player.id]) next[player.id] = 'present'; });
+      return next;
+    });
+  };
+
   const handleSave = async () => {
     const records: Omit<Attendance, 'id'>[] = teamPlayers
       .filter((p) => marks[p.id])
@@ -385,7 +409,7 @@ function BatchAttendanceForm({
         status: marks[p.id],
         notes: notes || undefined,
       }));
-    if (!sessionId || records.length === 0) return;
+    if (!sessionId || !availableSessions.some(session => session.id === sessionId && session.type === sessionType && session.date === sessionDate) || records.length === 0) return;
     if (saving) return; setSaving(true); setSaveError('');
     try { await onSave(records); }
     catch (error) { setSaveError(errorMessage(error, isAr)); }
@@ -393,7 +417,7 @@ function BatchAttendanceForm({
   };
 
   return (
-    <Modal open onClose={onClose} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
+    <Modal open onClose={handleClose} closeDisabled={saving} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
       <div className="space-y-5">
         {saveError && <p role="alert" className="text-red-600">{saveError}</p>}
         {/* Step 1: session config */}
@@ -402,11 +426,20 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{t.team}</label>
             <select
               value={teamId}
-              onChange={(e) => { setTeamId(e.target.value); setSessionId(''); setMarks({}); }}
+              disabled={saving}
+              onChange={(e) => {
+                const nextTeamId = e.target.value;
+                if (nextTeamId === teamId || !canLeaveDraft()) return;
+                clearDraft();
+                setTeamId(nextTeamId);
+                setSessionId('');
+                setSessionType('training');
+                setSessionDate(defaultDate);
+              }}
               className={inputCls}
             >
               <option value="">{isAr ? 'اختر الفريق...' : 'Select team...'}</option>
-              {teams.map((tm) => (
+              {selectableTeams.map((tm) => (
                 <option key={tm.id} value={tm.id}>{tm.name}</option>
               ))}
             </select>
@@ -424,10 +457,15 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{isAr ? 'الجلسة' : 'Session'}</label>
             <select
               value={sessionId}
+              disabled={saving}
               onChange={(e) => {
-                const selected = availableSessions.find((s) => s.id === e.target.value);
-                setSessionId(e.target.value);
-                if (selected) { setSessionType(selected.type); setSessionDate(selected.date); }
+                const nextSessionId = e.target.value;
+                if (nextSessionId === sessionId || !canLeaveDraft()) return;
+                const selected = availableSessions.find((s) => s.id === nextSessionId);
+                clearDraft();
+                setSessionId(nextSessionId);
+                setSessionType(selected?.type ?? 'training');
+                setSessionDate(selected?.date ?? defaultDate);
               }}
               className={inputCls}
             >
@@ -455,6 +493,10 @@ function BatchAttendanceForm({
             {/* Quick actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
               <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={markRemainingPresent} disabled={!sessionId || saving || markedCount === teamPlayers.length}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold bg-brand-600 text-white disabled:opacity-50">
+                  <Check className="h-3.5 w-3.5" /> {isAr ? 'الباقون حاضرون' : 'Mark remaining present'} ({teamPlayers.length - markedCount})
+                </button>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{isAr ? 'تعيين الكل:' : 'Mark all:'}</span>
                 <button
                   onClick={() => markAll('present')}
@@ -556,7 +598,8 @@ function BatchAttendanceForm({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
+              disabled={saving}
               className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
             >
               {t.cancel}

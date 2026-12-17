@@ -15,6 +15,7 @@ interface StaffRow {
 }
 interface TeamRow {
   id: string; name: string; age_group: string; coach_id: string;
+  category_kind?: string;
   training_days: string[]; training_time: string; pitch_number: string;
 }
 interface PlayerRow {
@@ -99,6 +100,7 @@ export const mapStaff = (r: StaffRow): Staff => ({
 
 export const mapTeam = (r: TeamRow): Team => ({
   id: r.id, name: r.name, ageGroup: r.age_group, coachId: r.coach_id,
+  categoryKind: r.category_kind === 'goalkeeper' ? 'goalkeeper' : 'team',
   trainingDays: r.training_days ?? [], trainingTime: r.training_time, pitchNumber: r.pitch_number,
 });
 
