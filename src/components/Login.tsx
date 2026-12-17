@@ -110,7 +110,12 @@ export function Login({ onLogin, lang, setLang, recovery = false, registrationEn
       }
       onLogin(member);
     } catch (e) {
-      setError(friendlyError(e, ar));
+      const registrationRateLimited = screen === 'register' && typeof e === 'object' && e !== null
+        && (('status' in e && e.status === 429)
+          || ('code' in e && (e.code === 'over_request_rate_limit' || e.code === 'over_email_send_rate_limit')));
+      setError(registrationRateLimited
+        ? text('تم إرسال طلبات كثيرة. انتظر قليلًا قبل المحاولة مرة أخرى. إذا وصلك بريد التأكيد، استخدم الرابط الموجود فيه.', 'Too many requests. Wait a little before trying again. If you received a confirmation email, use the link in that email.')
+        : friendlyError(e, ar));
     } finally { setRegistering(false); setBusy(false); }
   };
   const titles = {
