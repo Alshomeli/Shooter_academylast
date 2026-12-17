@@ -10,6 +10,7 @@ import { tr, statusLabel } from '@/lib/i18n';
 
 interface SchedulesProps {
   startNewMatch?: boolean;
+  startNewTraining?: boolean;
   matches: Match[];
   trainings: Training[];
   teams: Team[];
@@ -63,11 +64,11 @@ const RESULT_STYLES: Record<
 
 /* ===================================================================== */
 export function Schedules({
-  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false,
+  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false, startNewTraining = false,
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
-  const [tab, setTab] = useState<SubTab>('matches');
+  const [tab, setTab] = useState<SubTab>(startNewTraining && activeRole === 'manager' ? 'trainings' : 'matches');
 
   const canEdit = activeRole === 'manager' || activeRole === 'coach';
 
@@ -78,7 +79,8 @@ export function Schedules({
   const [deleteMatchId, setDeleteMatchId] = useState<string | null>(null);
 
   /* training modal / delete state */
-  const [showTraining, setShowTraining] = useState(false);
+  const [showTraining, setShowTraining] = useState(startNewTraining && activeRole === 'manager');
+  const [guidedTraining, setGuidedTraining] = useState(startNewTraining && activeRole === 'manager');
   const [editTraining, setEditTraining] = useState<Training | null>(null);
   const [deleteTrainingId, setDeleteTrainingId] = useState<string | null>(null);
 
@@ -142,7 +144,7 @@ export function Schedules({
         )}
         {canEdit && tab === 'trainings' && (
           <button
-            onClick={() => setShowTraining(true)}
+            onClick={() => { setGuidedTraining(false); setShowTraining(true); }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-bold shadow-sm transition cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -482,6 +484,7 @@ export function Schedules({
       {(showTraining || editTraining) && (
         <TrainingForm
           training={editTraining}
+          guidedNew={guidedTraining && !editTraining && activeRole === 'manager'}
           teams={teams}
           onSave={handleSaveTraining}
           onClose={() => {
@@ -712,12 +715,14 @@ function MatchForm({
 /* ===================================================================== */
 function TrainingForm({
   training,
+  guidedNew = false,
   teams,
   onSave,
   onClose,
   lang,
 }: {
   training: Training | null;
+  guidedNew?: boolean;
   teams: Team[];
   onSave: (data: TrainingForm, id?: string) => void;
   onClose: () => void;
@@ -727,7 +732,7 @@ function TrainingForm({
   const isAr = lang === 'ar';
   const [form, setForm] = useState({
     version: training?.version,
-    teamId: training?.teamId || teams.find(tm => tm.status !== 'inactive')?.id || '',
+    teamId: training?.teamId || (!guidedNew ? teams.find(tm => tm.status !== 'inactive')?.id : '') || '',
     title: training?.title || '',
     sessionDate: training?.sessionDate || '',
     durationMinutes: training?.durationMinutes ?? 60,
@@ -771,7 +776,8 @@ function TrainingForm({
               className={inputCls}
               required
             >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
+              {guidedNew && <option value="">{isAr ? 'اختر الفئة' : 'Select a category'}</option>}
+              {!guidedNew && teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
               {teams.filter(tm => tm.status !== 'inactive' || tm.id === training?.teamId).map((tm) => (
                 <option key={tm.id} value={tm.id}>
                   {tm.name} — {tm.ageGroup}
@@ -780,6 +786,7 @@ function TrainingForm({
             </select>
           </Field>
 
+          {(!guidedNew || form.teamId) && <>
           <Field label={t.title}>
             <input
               value={form.title}
@@ -812,9 +819,10 @@ function TrainingForm({
               required
             />
           </Field>
+          </>}
         </div>
 
-        <Field label={t.objectives}>
+        {(!guidedNew || form.teamId) && <Field label={t.objectives}>
           <textarea
             value={form.objectives}
             onChange={(e) => setForm({ ...form, objectives: e.target.value })}
@@ -822,7 +830,7 @@ function TrainingForm({
             rows={4}
             className={`${inputCls} resize-none`}
           />
-        </Field>
+        </Field>}
 
         <div className="flex gap-2 justify-end pt-2">
           <button
@@ -832,7 +840,7 @@ function TrainingForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          {(!guidedNew || form.teamId) && <SaveButton loading={saving}>{t.save}</SaveButton>}
         </div>
       </form>
     </Modal>

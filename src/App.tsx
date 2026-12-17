@@ -133,7 +133,7 @@ export default function App() {
   const [currentTab, setCurrentTabState] = useState<ViewId>(() =>
     getInitialTab(window.location.pathname, window.location.search, window.location.hash)
   );
-  type ManagerEntry = 'registration' | 'proofs' | 'new-evaluation' | 'new-match';
+  type ManagerEntry = 'registration' | 'proofs' | 'new-evaluation' | 'new-match' | 'new-training';
   const [managerEntry, setManagerEntry] = useState<ManagerEntry | null>(null);
   const setCurrentTab = useCallback((tab: ViewId, entry: ManagerEntry | null = null) => {
     setManagerEntry(entry);
@@ -143,7 +143,7 @@ export default function App() {
   const isManagerWorkspace = currentUser?.role === 'manager' && activeRole === 'manager';
   const openManagerAction = (entry: ManagerEntry) => {
     if (!isManagerWorkspace) return;
-    const tabs: Record<ManagerEntry, ViewId> = { registration: 'registration-admin', proofs: 'subscriptions', 'new-evaluation': 'evaluations', 'new-match': 'schedules' };
+    const tabs: Record<ManagerEntry, ViewId> = { registration: 'registration-admin', proofs: 'subscriptions', 'new-evaluation': 'evaluations', 'new-match': 'schedules', 'new-training': 'schedules' };
     setCurrentTab(tabs[entry], entry);
   };
   const entryPath = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -584,7 +584,7 @@ export default function App() {
       case 'attendance':
         return <AttendanceView players={data.players} teams={sessionTeams} matches={data.matches} trainings={data.trainings} attendance={data.attendance} onAttendanceChange={saveAttendance} activeRole={activeRole} lang={lang} />;
       case 'schedules':
-        return <Schedules startNewMatch={isManagerWorkspace && managerEntry === 'new-match'} matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
+        return <Schedules startNewTraining={isManagerWorkspace && managerEntry === 'new-training'} startNewMatch={isManagerWorkspace && managerEntry === 'new-match'} matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
       case 'tournaments':
         return <Tournaments tournaments={data.tournaments} onTournamentsChange={saveTournaments} activeRole={activeRole} lang={lang} />;
       case 'evaluations':

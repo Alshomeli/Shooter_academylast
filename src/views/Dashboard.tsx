@@ -23,7 +23,7 @@ interface DashboardProps {
   parents: Parent[];
   evaluations: PlayerEvaluation[];
   setCurrentTab: (v: ViewId) => void;
-  onManagerAction?: (entry: 'registration' | 'proofs' | 'new-evaluation' | 'new-match') => void;
+  onManagerAction?: (entry: 'registration' | 'proofs' | 'new-evaluation' | 'new-match' | 'new-training') => void;
   activeRole: Role;
   lang: Lang;
 }
@@ -161,7 +161,10 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           { id:'new-evaluation', label:isAr ? 'إضافة تقييم' : 'Add evaluation', icon:Target, run:() => onManagerAction('new-evaluation') },
           { id:'review-evaluations', label:isAr ? 'مراجعة التقييمات' : 'Review evaluations', icon:Award, run:() => setCurrentTab('evaluations') },
         ] },
-        { id:'matches', label:isAr ? 'المباريات' : 'Matches', icon:Trophy, actions:[
+        { id:'trainings', label:isAr ? 'التدريبات' : 'Training', icon:Activity, actions:[
+          { id:'new-training', label:isAr ? 'إضافة تدريب' : 'Add training', icon:Calendar, run:() => onManagerAction('new-training') },
+        ] },
+        { id:'matches' , label:isAr ? 'المباريات' : 'Matches', icon:Trophy, actions:[
           { id:'new-match', label:isAr ? 'إضافة مباراة' : 'Add match', icon:Calendar, run:() => onManagerAction('new-match') },
           { id:'review-matches', label:isAr ? 'عرض المباريات' : 'View matches', icon:Trophy, run:() => setCurrentTab('schedules') },
         ] },
