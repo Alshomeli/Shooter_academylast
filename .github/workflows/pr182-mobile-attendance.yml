@@ -1,0 +1,119 @@
+name: PR 182 mobile attendance (test only)
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/pr182-mobile-attendance.yml']
+permissions:
+  contents: read
+jobs:
+  login:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53b9608a8a8a1e5632b02140d92962156a39b034
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Install temporary browser runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/shooter-browser"
+          npm install --prefix "$RUNNER_TEMP/shooter-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/shooter-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build pinned snapshot against Shooter test only
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]] || { echo 'Missing non-privileged Shooter test key'; exit 1; }
+          npm run build
+      - name: Verify test attendance on mobile
+        env:
+          TEAM: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+          GK: ${{ secrets.SHOOTER_TEST_GOALKEEPER_PASSWORD }}
+          MANAGER: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+        run: |
+          env -u TEAM -u GK -u MANAGER python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4173/ -o /dev/null
+          node --input-type=commonjs <<'JS'
+          const {chromium}=require(process.env.RUNNER_TEMP+'/shooter-browser/node_modules/playwright');
+          const local='http://127.0.0.1:4173',test='https://isqsnmtfdsmokbzvktkc.supabase.co',tag='qa182-e2e-1712-7f21-';
+          const pw={TEAM:process.env.TEAM,GK:process.env.GK,MANAGER:process.env.MANAGER};
+          for(const k of Object.keys(pw)) delete process.env[k];
+          const emails={TEAM:'qa139-coach-a@example.invalid',GK:'qa139-goalkeeper@example.inval',MANAGER:'qa139-manager@example.invalid'};
+          const ids={TEAM:'f51fd163-80b3-4eec-b06c-765413703c90',GK:'3ced5d54-9ba2-4fa2-a6c5-5cc9204c2fd0',MANAGER:'a724c0aa-a2ec-4b3f-91b9-509eb3252374'};
+          const check=x=>{if(!x)throw Error()};
+          async function run(browser,role,mode){
+           let stage='login',headers,ctx,allowed=false,writes=0;
+           const sid=tag+(role==='GK'?'goalkeeper':'team'),n=role==='GK'?5:8;
+           try{
+            check(pw[role]);
+            ctx=await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+            await ctx.route('**/*',route=>{
+             const req=route.request(),u=new URL(req.url());
+             if([test,local].includes(u.origin)&&['OPTIONS','HEAD','GET'].includes(req.method()))return route.continue();
+             if(u.origin===test&&req.method()==='POST'){
+              if(u.pathname==='/auth/v1/token'&&u.searchParams.get('grant_type')==='password')return route.continue();
+              if(u.pathname==='/rest/v1/attendance'){
+               writes++;
+               if(allowed&&writes<=n&&[req.postDataJSON()].flat().length===1&&[req.postDataJSON()].flat()[0].training_id===sid)return route.continue();
+              }
+             }
+             return route.abort();
+            });
+            const p=await ctx.newPage();p.setDefaultTimeout(12000);
+            await p.goto(local+'/?view=login',{waitUntil:'domcontentloaded'});
+            await p.locator('input[type=email]:visible').first().fill(emails[role]);
+            const pass=p.locator('input[type=password]:visible').first();await pass.fill(pw[role]);
+            const [res]=await Promise.all([p.waitForResponse(r=>r.url().startsWith(test+'/auth/v1/token?')&&r.request().method()==='POST'),pass.press('Enter')]);
+            const body=await res.json();check(res.ok()&&body.access_token);
+            headers={apikey:res.request().headers().apikey,Authorization:'Bearer '+body.access_token};check(body.user.id===ids[role]);
+            stage='open attendance';
+            const btn=name=>p.getByRole('button',{name,exact:true});
+            await p.getByRole('button',{name:/فتح القائمة|Open menu/}).first().click();
+            await p.getByRole('button',{name:/سجل الحضور والغياب|Attendance Tracking/}).first().click();
+            const add=p.getByRole('button',{name:/تسجيل حضور جديد|New Attendance|Record Attendance/i}).first();
+            await add.waitFor();
+            async function records(id){
+             const response=await fetch(test+'/rest/v1/attendance?select=player_id,status&training_id=eq.'+id,{headers});check(response.ok);return response.json();
+            }
+            function validate(a,count){check(a.length===count&&new Set(a.map(r=>r.player_id)).size===count&&a.filter(r=>r.status==='absent').length===1&&a.filter(r=>r.status==='present').length===count-1)}
+            if(role==='MANAGER'){
+             stage='manager review';
+             const a=await records(tag+'team'),b=await records(tag+'goalkeeper');
+             validate(a,8);validate(b,5);check(a.filter(r=>b.some(z=>z.player_id===r.player_id)).length===1);
+             console.log('PASS manager: 13 records, one shared keeper in two sessions');return true;
+            }
+            stage='verify session';
+            const r=await fetch(test+'/rest/v1/trainings?select=team_id&id=eq.'+sid,{headers});check(r.ok);
+            const [session]=await r.json();check(session);
+            const before=await records(sid);if(mode==='save')check(!before.length);else validate(before,n);
+            stage='select roster';
+            await add.click();
+            const selects=p.locator('select:visible');await selects.nth(2).selectOption(session.team_id);await selects.nth(3).selectOption(sid);
+            const absent=btn('غائب');await absent.first().waitFor();check(await absent.count()===n);
+            await absent.last().click();await p.getByRole('button',{name:/الباقون حاضرون/}).click();
+            stage=mode==='save'?'save attendance':'duplicate guard';
+            const save=btn('حفظ الكل');allowed=mode==='save';await save.click();
+            if(allowed){await save.waitFor({state:'hidden',timeout:30000});allowed=false;check(writes===n)}
+            else{await p.getByRole('alert').filter({hasText:/مسجل لهذه الجلسة/}).waitFor();check(writes===0)}
+            validate(await records(sid),n);
+            console.log('PASS',role,mode,n);return true;
+           }catch{console.error('FAIL',role,mode,stage,'requests',writes);return false}
+           finally{
+            if(headers){const out=await fetch(test+'/auth/v1/logout?scope=local',{method:'POST',headers});check(out.ok)}
+            if(ctx)await ctx.close();
+           }
+          }
+          (async()=>{const b=await chromium.launch();try{
+           const results=await Promise.all(['TEAM','GK'].map(async role=>await run(b,role,'save')&&await run(b,role,'relogin')));
+           const manager=await run(b,'MANAGER','review');check(manager&&results.every(Boolean));console.log('PASS all sessions signed out');
+          }finally{await b.close()}})().catch(()=>{process.exitCode=1});
+          JS
