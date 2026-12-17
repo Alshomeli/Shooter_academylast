@@ -15,7 +15,8 @@ const api=createClient(backend,key,{auth:{persistSession:false,autoRefreshToken:
 let browser,app,session;
 try {
   const login=await api.auth.signInWithPassword({email:'qa139-manager@example.invalid',password});
-  assert.ok(!login.error&&login.data.user?.id===expectedSubject,'Expected synthetic manager login failed');
+  if(login.error){const code=String(login.error.code??'unknown');throw new Error('Test authentication: '+(/^[a-z_]{1,48}$/.test(code)?code:'unknown')+' (HTTP '+(Number(login.error.status)||0)+')');}
+  assert.equal(login.data.user?.id,expectedSubject,'Signed in account did not match the configured test manager');
   session=login.data.session;
   const staff=await api.from('staff').select('role,status').eq('user_id',expectedSubject).maybeSingle();
   assert.equal(staff.data?.role,'manager','Test role is not manager');

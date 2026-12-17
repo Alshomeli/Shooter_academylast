@@ -2,7 +2,7 @@ name: Shooter Studio 189 test manager preview
 on:
   push:
     branches: [Staging-shooter]
-    paths: ['.github/workflows/qa-studio-manager-preview-189.yml']
+    paths: ['.github/workflows/qa-studio-manager-preview-189.yml', 'scripts/qa-studio-manager-preview-189.mjs']
 permissions:
   contents: read
 jobs:
