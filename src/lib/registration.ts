@@ -195,6 +195,9 @@ export async function deleteRegistrationChild(appId: string, childId: string): P
 
 export function errorMessage(error: unknown, ar: boolean) {
   const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : '';
+  if (message === 'REGISTRATION_USE_PARENT_PORTAL') return ar
+    ? 'تعذّر متابعة التسجيل من هذا المسار. إذا عندك حساب ولي أمر، ادخل بحسابك السابق، ثم اختر «أبنائي ← إضافة ابن». إذا ما قدرت تدخل، تواصل مع الأكاديمية.'
+    : 'Registration cannot continue here. If you already have a guardian account, sign in to it and choose My children → Add a child. If you cannot sign in, contact the academy.';
   const categoryYear = message.match(/A unique active birth-year category is required for (\d{4})/);
   if (categoryYear) return ar
     ? `يجب وجود فئة نشطة واحدة لمواليد ${categoryYear[1]}. راجع الفئات ثم أعد اعتماد الدفع؛ لم يُحفظ اعتماد جزئي.`
