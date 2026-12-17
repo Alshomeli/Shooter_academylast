@@ -16,6 +16,7 @@ interface SchedulesProps {
   teams: Team[];
   players: Player[];
   evaluations: PlayerEvaluation[];
+  startAddingTraining?: boolean;
   onMatchesChange: (m: Match[]) => void;
   onTrainingsChange: (t: Training[]) => void;
   activeRole: Role;
@@ -65,7 +66,7 @@ const RESULT_STYLES: Record<
 
 /* ===================================================================== */
 export function Schedules({
-  matches, trainings, teams, players, evaluations, onMatchesChange, onTrainingsChange, activeRole, lang,
+  matches, trainings, teams, players, evaluations, onMatchesChange, onTrainingsChange, activeRole, lang, startAddingTraining,
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
@@ -79,7 +80,7 @@ export function Schedules({
   const [deleteMatchId, setDeleteMatchId] = useState<string | null>(null);
 
   /* training modal / delete state */
-  const [showTraining, setShowTraining] = useState(false);
+  const [showTraining, setShowTraining] = useState(() => activeRole === 'coach' && Boolean(startAddingTraining));
   const [editTraining, setEditTraining] = useState<Training | null>(null);
   const [deleteTrainingId, setDeleteTrainingId] = useState<string | null>(null);
 
@@ -417,6 +418,7 @@ export function Schedules({
                         <div className="flex items-center gap-2 flex-wrap">
                           <CalendarDays className="h-4 w-4 shrink-0 text-brand-500" />
                           <span className="font-semibold">{formatDate(tr.sessionDate, lang)}</span>
+                          {tr.sessionTime && <span dir="ltr">{tr.sessionTime}</span>}
                         </div>
                         <div className="flex items-center gap-2">
                           <Clock className="h-4 w-4 shrink-0 text-brand-500" />
@@ -481,6 +483,7 @@ export function Schedules({
 
       {(showTraining || editTraining) && (
         <TrainingForm
+          guided={activeRole === 'coach'}
           training={editTraining}
           teams={teams}
           trainings={trainings}
@@ -707,6 +710,7 @@ function MatchForm({
 /* TRAINING FORM                                                         */
 /* ===================================================================== */
 function TrainingForm({
+  guided,
   training,
   teams,
   trainings,
@@ -715,6 +719,7 @@ function TrainingForm({
   onClose,
   lang,
 }: {
+  guided: boolean;
   training: Training | null;
   teams: Team[];
   trainings: Training[];
@@ -725,15 +730,21 @@ function TrainingForm({
 }) {
   const t = tr(lang);
   const isAr = lang === 'ar';
+  const useSteps = guided && !training;
   const [form, setForm] = useState({
     version: training?.version,
-    teamId: training?.teamId || teams[0]?.id || '',
+    teamId: training?.teamId || (useSteps ? '' : teams[0]?.id || ''),
     title: training?.title || '',
     sessionDate: training?.sessionDate || '',
+    sessionTime: training?.sessionTime?.slice(0, 5) || '',
     durationMinutes: training?.durationMinutes ?? 60,
     objectives: training?.objectives || '',
   });
 
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const chooseTeam = !useSteps || step === 1;
+  const chooseTime = !useSteps || step === 2;
+  const editPlan = !useSteps || step === 3;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -742,7 +753,7 @@ function TrainingForm({
   const [proposalError, setProposalError] = useState('');
   const [proposal, setProposal] = useState<(ReturnType<typeof parseTrainingProposal> & {context:string;local:boolean}) | null>(null);
   const selectedTeam = teams.find(team => team.id === form.teamId);
-  const proposalContext = JSON.stringify([form.teamId,form.sessionDate,form.durationMinutes,lang]);
+  const proposalContext = JSON.stringify([form.teamId,form.sessionDate,form.sessionTime,form.durationMinutes,lang]);
   const activeProposal = proposal?.context === proposalContext ? proposal : null;
   const proposalDurationValid = Number.isInteger(form.durationMinutes) && form.durationMinutes >= 30 && form.durationMinutes <= 120;
   const requestProposal = async () => {
@@ -768,10 +779,12 @@ function TrainingForm({
   const otherSessions = trainings.filter(item => item.teamId === form.teamId && item.id !== training?.id);
   const dates = trainingCalendar(bahrainCalendarToday(), selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate));
   const selectedDate = form.sessionDate ? trainingCalendar(form.sessionDate, selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate), 1)[0] : undefined;
+  const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(form.sessionTime);
+  const validSchedule = !!selectedDate && (!useSteps ? (!form.sessionTime || validTime) : validTime) && Number.isInteger(form.durationMinutes) && form.durationMinutes > 0;
   const duplicate = otherSessions.some(item => item.sessionDate === form.sessionDate && item.title.trim().toLowerCase() === form.title.trim().toLowerCase() && item.durationMinutes === Number(form.durationMinutes));
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedTeam || !form.title.trim() || !form.sessionDate || duplicate) return;
+    if (!editPlan || !selectedTeam || !form.title.trim() || !validSchedule || duplicate) return;
     if (saving) return;
     setSaving(true); setSaveError('');
     try {
@@ -781,6 +794,7 @@ function TrainingForm({
         teamId: form.teamId,
         title: form.title.trim(),
         sessionDate: form.sessionDate,
+        sessionTime: form.sessionTime || (training?.sessionTime ? '' : undefined),
         durationMinutes: Number(form.durationMinutes),
         objectives: form.objectives,
       },
@@ -795,58 +809,41 @@ function TrainingForm({
     <Modal open onClose={onClose} title={training ? (isAr ? 'تعديل بيانات التدريب' : 'Edit Training') : (isAr ? 'إضافة تدريب جديد' : 'Add New Training')} size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label={t.team}>
-            <select
-              value={form.teamId}
-              onChange={(e) => setForm({ ...form, teamId: e.target.value })}
-              className={inputCls}
-              required
-            >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
-              {teams.map((tm) => (
-                <option key={tm.id} value={tm.id}>
-                  {tm.name} — {tm.ageGroup}
-                </option>
-              ))}
+        {useSteps && <p role="status" className="rounded-lg bg-brand-50 p-3 text-sm font-bold dark:bg-brand-950/20">
+          {isAr ? `الخطوة ${step} من ٣: ${step === 1 ? 'الفئة' : step === 2 ? 'التاريخ والساعة' : 'العنوان والأهداف'}` : `Step ${step} of 3: ${step === 1 ? 'Team' : step === 2 ? 'Date and time' : 'Title and objectives'}`}
+        </p>}
+        {useSteps && !chooseTeam && <p className="text-sm font-semibold">{selectedTeam?.name}{editPlan && <span dir="ltr"> · {form.sessionDate} {form.sessionTime}</span>}</p>}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {chooseTeam && <Field label={t.team}>
+            <select aria-label={t.team} value={form.teamId} onChange={e => {
+              setForm(prev => ({ ...prev, teamId: e.target.value }));
+              setProposal(null); setProposalError('');
+            }} className={inputCls} required>
+              <option value="">{isAr ? 'اختر الفئة…' : 'Choose a team…'}</option>
+              {teams.map(tm => <option key={tm.id} value={tm.id}>{tm.name} — {tm.ageGroup}</option>)}
             </select>
-          </Field>
-
-          <Field label={t.title}>
-            <input
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder={isAr ? 'مثال: تدريب التمرير والاستلام' : 'e.g. Passing and receiving drill'}
-              className={inputCls}
-              required
-            />
-          </Field>
-
-          <Field label={t.sessionDate}>
-            <input
-              type="date"
-              value={form.sessionDate}
-              onChange={(e) => setForm({ ...form, sessionDate: e.target.value })}
-              className={inputCls}
-              dir="ltr"
-              required
-            />
-          </Field>
-
-          <Field label={isAr ? 'المدة (دقائق)' : 'Duration (min)'}>
-            <input
-              type="number"
-              min={1}
-              value={form.durationMinutes}
-              onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
-              className={inputCls}
-              dir="ltr"
-              required
-            />
-          </Field>
+          </Field>}
+          {chooseTime && <>
+            <Field label={t.sessionDate}>
+              <input aria-label={t.sessionDate} type="date" value={form.sessionDate}
+                onChange={e => setForm(prev => ({ ...prev, sessionDate: e.target.value }))} className={inputCls} dir="ltr" required />
+            </Field>
+            {guided && <Field label={isAr ? 'وقت الحصة (بتوقيت البحرين)' : 'Session time (Bahrain time)'}>
+              <input aria-label={isAr ? 'وقت الحصة' : 'Session time'} type="time" value={form.sessionTime}
+                onChange={e => setForm(prev => ({ ...prev, sessionTime: e.target.value }))} className={inputCls} dir="ltr" required={useSteps} />
+            </Field>}
+            <Field label={isAr ? 'المدة (دقائق)' : 'Duration (min)'}>
+              <input aria-label={isAr ? 'مدة الحصة' : 'Session duration'} type="number" min={1} value={form.durationMinutes}
+                onChange={e => setForm(prev => ({ ...prev, durationMinutes: Number(e.target.value) }))} className={inputCls} dir="ltr" required />
+            </Field>
+          </>}
+          {editPlan && <Field label={t.title}>
+            <input aria-label={t.title} value={form.title} onChange={e => setForm(prev => ({ ...prev, title: e.target.value }))}
+              placeholder={isAr ? 'مثال: تدريب التمرير والاستلام' : 'e.g. Passing and receiving drill'} className={inputCls} required />
+          </Field>}
         </div>
 
-        {!training && selectedTeam && (
+        {!training && chooseTime && selectedTeam && (
           <section aria-label={isAr ? 'تقويم التدريب السريع' : 'Quick training calendar'} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
             <div className="flex flex-wrap justify-between items-center gap-2">
               <h3 className="font-bold text-sm">{isAr ? 'اختر يوم التدريب' : 'Choose a training day'}</h3>
@@ -875,6 +872,7 @@ function TrainingForm({
             </div>
           </section>
         )}
+        {editPlan && <>
         {duplicate && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{isAr ? 'توجد حصة مطابقة للفئة والتاريخ والعنوان والمدة. راجع سجل الحصص.' : 'An identical team, date, title and duration is already recorded. Review your sessions.'}</p>}
         <section aria-label={isAr ? 'طريقة إعداد التدريب' : 'Training planning method'} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
           <div className="flex flex-wrap gap-2">
@@ -909,8 +907,9 @@ function TrainingForm({
             className={`${inputCls} resize-none`}
           />
         </Field>
+        </>}
 
-        <div className="flex gap-2 justify-end pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={onClose}
@@ -918,7 +917,15 @@ function TrainingForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving} disabled={duplicate || !selectedTeam}>{t.save}</SaveButton>
+          {useSteps && step > 1 && <button type="button" disabled={saving || proposalPending}
+            onClick={() => setStep(step === 3 ? 2 : 1)} className="min-h-[44px] rounded-lg border px-4 text-sm font-bold dark:border-slate-700">
+            {isAr ? 'رجوع' : 'Back'}
+          </button>}
+          {!editPlan ? <button type="button" disabled={step === 1 ? !selectedTeam : !validSchedule}
+            onClick={() => setStep(step === 1 ? 2 : 3)}
+            className="min-h-[44px] rounded-lg bg-brand-600 px-4 text-sm font-bold text-white disabled:opacity-50">
+            {isAr ? 'التالي' : 'Next'}
+          </button> : <SaveButton loading={saving} disabled={duplicate || !selectedTeam || !validSchedule}>{t.save}</SaveButton>}
         </div>
       </form>
     </Modal>

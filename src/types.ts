@@ -118,6 +118,7 @@ export interface Training {
   teamId: string;
   title: string;
   sessionDate: string;
+  sessionTime?: string;
   durationMinutes: number;
   objectives: string;
 }

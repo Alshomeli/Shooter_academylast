@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Users, Trophy, Wallet, TrendingUp, Activity, Target,
-  Calendar, Award, Percent, Goal, ShieldCheck, Receipt, FileWarning, AlertTriangle,
+  Calendar, Award, Percent, Goal, ShieldCheck, Receipt, FileWarning, AlertTriangle, ClipboardCheck, ClipboardList, CalendarPlus, Star,
 } from 'lucide-react';
 import type { Player, Subscription, Match, Transaction, Staff, Team, Parent, PlayerEvaluation, Lang, Role, ViewId } from '@/types';
 import { StatCard, PageHeader } from '@/components/ui';
 import { DonutChart, BarChart, LineChart } from '@/components/Charts';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import { QuickActionMenu, type QuickActionGroup } from '@/components/QuickActionMenu';
 import { TelegramLinkCard } from '@/components/TelegramLinkCard';
 import { getSubscriptionReminders } from '@/lib/reminders';
 import { tr, monthsArray, statusLabel, positionLabel } from '@/lib/i18n';
@@ -22,11 +23,12 @@ interface DashboardProps {
   parents: Parent[];
   evaluations: PlayerEvaluation[];
   setCurrentTab: (v: ViewId) => void;
+  onCoachQuickAction?: (action: 'attendance' | 'review-attendance' | 'training' | 'add-evaluation' | 'evaluations') => void;
   activeRole: Role;
   lang: Lang;
 }
 
-export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, activeRole, lang }: DashboardProps) {
+export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, onCoachQuickAction, activeRole, lang }: DashboardProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const MONTHS = monthsArray(lang);
@@ -128,6 +130,27 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
     [...matches].sort((a, b) => b.matchDate.localeCompare(a.matchDate)).slice(0, 4),
   [matches]);
 
+
+  const label = (ar: string, en: string) => isAr ? ar : en;
+  const open = (view: ViewId) => () => setCurrentTab(view);
+  const coachOpen = (action: 'attendance' | 'review-attendance' | 'training' | 'add-evaluation' | 'evaluations', view: ViewId) =>
+    () => { if (onCoachQuickAction) onCoachQuickAction(action); else setCurrentTab(view); };
+  const quickGroups: QuickActionGroup[] =
+    activeRole === 'coach' ? [
+      { id:'attendance', label:label('الحضور','Attendance'), icon:ClipboardCheck, actions:[
+        { id:'record', label:label('تسجيل الحضور','Record attendance'), icon:ClipboardCheck, run:coachOpen('attendance','attendance') },
+        { id:'review', label:label('مراجعة السجل','Review records'), icon:ClipboardList, run:coachOpen('review-attendance','attendance') },
+      ]},
+      { id:'training', label:label('التدريب','Training'), icon:Calendar, actions:[
+        { id:'add', label:label('إضافة حصة','Add a session'), icon:CalendarPlus, run:coachOpen('training','schedules') },
+        { id:'schedule', label:label('عرض الجدول','View schedule'), icon:Calendar, run:open('schedules') },
+      ]},
+      { id:'progress', label:label('تطور اللاعبين','Player progress'), icon:Star, actions:[
+        { id:'evaluate', label:label('تقييم لاعب','Evaluate a player'), icon:Star, run:coachOpen('add-evaluation','evaluations') },
+        { id:'review-evaluation', label:label('مراجعة التقييمات','Review evaluations'), icon:ClipboardList, run:coachOpen('evaluations','evaluations') },
+        { id:'players', label:label('قائمة اللاعبين','Player list'), icon:Users, run:open('players') },
+      ]},
+    ] : [];
   return (
     <div className="space-y-6 text-right" dir={isAr ? 'rtl' : 'ltr'}>
       <PageHeader title={t.dashboard} subtitle={
@@ -140,13 +163,14 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           : (isAr ? 'نظرة على اللاعبين والاشتراكات والمتابعة اليومية' : 'Overview of players, subscriptions, and daily follow-up')
       } />
 
+      {quickGroups.length > 0 && <QuickActionMenu key={activeRole} groups={quickGroups} lang={lang} />}
+
       {(activeRole === 'manager' || activeRole === 'coach') && <TelegramLinkCard lang={lang} />}
 
       {activeRole === 'coach' && <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-brand-950 p-5 sm:p-6 text-white shadow-xl shadow-slate-300/30 dark:shadow-none">
         <div className="absolute -top-20 -end-10 h-48 w-48 rounded-full bg-brand-400/15 blur-3xl" />
         <div className="relative flex flex-wrap items-start justify-between gap-5">
           <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-300">{isAr ? 'مركز المدرب' : 'Coach workspace'}</p><h2 className="mt-2 text-xl sm:text-2xl font-black">{isAr ? 'ابدأ من أهم ما يحتاجه فريقك اليوم' : 'Start with what your team needs today'}</h2><p className="mt-1 max-w-2xl text-sm text-slate-300">{isAr ? 'تابع الحضور، جهّز المباريات، وراجع تطور اللاعبين من لوحة واحدة.' : 'Track attendance, prepare matches, and review player development from one focused workspace.'}</p></div>
-          <div className="flex gap-2"><button onClick={() => setCurrentTab('attendance')} className="rounded-xl bg-brand-500 px-3 py-2 text-xs font-black text-white transition hover:bg-brand-400">{isAr ? 'تسجيل الحضور' : 'Record attendance'}</button><button onClick={() => setCurrentTab('evaluations')} className="rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-black text-white transition hover:bg-white/20">{isAr ? 'التقييمات' : 'Evaluations'}</button></div>
         </div>
         <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4"><div className="rounded-2xl border border-white/10 bg-white/10 p-3"><p className="text-[11px] text-slate-300">{isAr ? 'اللاعبون النشطون' : 'Active players'}</p><p className="mt-1 text-2xl font-black">{stats.activePlayers}</p></div><div className="rounded-2xl border border-white/10 bg-white/10 p-3"><p className="text-[11px] text-slate-300">{isAr ? 'نسبة الفوز' : 'Win rate'}</p><p className="mt-1 text-2xl font-black">{stats.winRate}%</p></div><div className="rounded-2xl border border-white/10 bg-white/10 p-3"><p className="text-[11px] text-slate-300">{isAr ? 'مباريات مجدولة' : 'Scheduled matches'}</p><p className="mt-1 text-2xl font-black">{stats.scheduled}</p></div><div className="rounded-2xl border border-white/10 bg-white/10 p-3"><p className="text-[11px] text-slate-300">{isAr ? 'إعادة تقييم قريبة' : 'Upcoming reviews'}</p><p className="mt-1 text-2xl font-black">{reassessmentReminders.length}</p></div></div>
       </section>}
@@ -317,7 +341,7 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
       </div>
 
       {/* Quick actions */}
-      <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 text-white shadow-lg">
+      {activeRole !== 'coach' && <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 text-white shadow-lg">
         <div className="flex items-center gap-2 mb-4">
           <ShieldCheck className="h-5 w-5 text-brand-400" />
           <h3 className="text-sm font-black">{t.quickActions}</h3>
@@ -325,8 +349,8 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             ...(activeRole === 'manager' || activeRole === 'receptionist' ? [{ label: t.addPlayer, icon: Users, tab: 'players' as ViewId }] : []),
-            ...(activeRole === 'manager' || activeRole === 'coach' || activeRole === 'receptionist' ? [{ label: t.recordAttendance, icon: Percent, tab: 'attendance' as ViewId }] : []),
-            ...(activeRole === 'manager' || activeRole === 'coach' ? [{ label: t.scheduleMatch, icon: Calendar, tab: 'schedules' as ViewId }] : []),
+            ...(activeRole === 'manager' || activeRole === 'receptionist' ? [{ label: t.recordAttendance, icon: Percent, tab: 'attendance' as ViewId }] : []),
+            ...(activeRole === 'manager' ? [{ label: t.scheduleMatch, icon: Calendar, tab: 'schedules' as ViewId }] : []),
             ...(canRecordPayments ? [{ label: t.recordPayment, icon: Wallet, tab: 'subscriptions' as ViewId }] : []),
           ].map((action) => {
             const Icon = action.icon;
@@ -342,7 +366,7 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
             );
           })}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

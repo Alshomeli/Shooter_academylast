@@ -16,6 +16,7 @@ interface AttendanceProps {
   attendance: Attendance[];
   matches: Match[];
   trainings: Training[];
+  startRecording?: boolean;
   onAttendanceChange: (a: Attendance[]) => Promise<void>;
   activeRole: Role;
   lang: Lang;
@@ -27,14 +28,14 @@ type SessionType = 'training' | 'match';
 const inputCls =
   'w-full bg-slate-50 dark:bg-slate-800 text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/50 text-slate-800 dark:text-white';
 
-export function AttendanceView({ players, teams, attendance, matches, trainings, onAttendanceChange, activeRole, lang }: AttendanceProps) {
+export function AttendanceView({ players, teams, attendance, matches, trainings, onAttendanceChange, activeRole, lang, startRecording }: AttendanceProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
   const [teamFilter, setTeamFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(() => activeRole === 'coach' && Boolean(startRecording));
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const canEdit = activeRole === 'manager' || activeRole === 'coach' || activeRole === 'receptionist';
@@ -280,6 +281,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       {/* Batch add modal */}
       {showAdd && (
         <BatchAttendanceForm
+          guided={activeRole === 'coach'}
           players={players}
           teams={teams}
           matches={matches}
@@ -307,6 +309,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
 /* ----------------------------- Batch entry form ----------------------------- */
 
 function BatchAttendanceForm({
+  guided,
   players,
   teams,
   matches,
@@ -316,6 +319,7 @@ function BatchAttendanceForm({
   onClose,
   lang,
 }: {
+  guided: boolean;
   players: Player[];
   teams: Team[];
   matches: Match[];
@@ -483,6 +487,8 @@ function BatchAttendanceForm({
             <Users className="h-8 w-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
             <p className="text-sm font-bold text-slate-400">{isAr ? 'اختر فريقاً لعرض اللاعبين' : 'Select a team to view players'}</p>
           </div>
+        ) : guided && !sessionId ? (
+          <p className="py-8 text-center text-sm text-slate-500">{isAr ? 'اختر الحصة لعرض قائمة الحضور' : 'Choose the session to see the roster'}</p>
         ) : teamPlayers.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 py-12 text-center">
             <Users className="h-8 w-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />

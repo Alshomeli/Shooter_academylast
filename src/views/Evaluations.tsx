@@ -12,6 +12,7 @@ interface Props {
   teams: Team[];
   staff: Staff[];
   activeRole: Role;
+  startEvaluation?: boolean;
   lang: Lang;
   onRefresh: () => Promise<void>;
 }
@@ -137,12 +138,14 @@ function EvalCard({ ev, player, coach, lang, onEdit }: {
   );
 }
 
-export function Evaluations({ evaluations, players, teams, staff, activeRole, lang, onRefresh }: Props) {
+export function Evaluations({ evaluations, players, teams, staff, activeRole, lang, onRefresh, startEvaluation }: Props) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const canEdit = activeRole === 'manager' || activeRole === 'coach';
 
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(() => activeRole === 'coach' && Boolean(startEvaluation));
+  const [evaluationStage, setEvaluationStage] = useState<'team' | 'player' | 'details'>('team');
+  const [evaluationTeam, setEvaluationTeam] = useState('');
   const [filterTeam, setFilterTeam] = useState('');
   const [filterStatus, setFilterStatus] = useState<'' | 'draft' | 'published'>('');
   const [filterPeriod, setFilterPeriod] = useState('');
@@ -244,7 +247,7 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
     [latestPublishedByPlayer, today],
   );
 
-  const openNew = () => { setForm(emptyForm); setShowForm(true); setError(''); };
+  const openNew = () => { setForm(emptyForm); setEvaluationTeam(''); setEvaluationStage('team'); setShowForm(true); setError(''); };
   const openEdit = (ev: PlayerEvaluation) => {
     setForm({
       id: ev.id, playerId: ev.playerId, evaluationDate: ev.evaluationDate,
@@ -258,7 +261,7 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
       trainingAction: ev.trainingAction || '', reassessmentDate: ev.reassessmentDate || null,
       finalRecommendation: ev.finalRecommendation || '',
     });
-    setShowForm(true); setError('');
+    setEvaluationStage('details'); setShowForm(true); setError('');
   };
 
   const handleSave = async (publish: boolean) => {
@@ -292,6 +295,39 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
 
   const handleSubmit = (e: FormEvent) => { e.preventDefault(); handleSave(false); };
 
+  if (activeRole === 'coach' && showForm && !form.id && evaluationStage !== 'details') {
+    const scoped = activePlayers.filter(player => player.teamId === evaluationTeam);
+    const scopedTeams = teams.filter(team => activePlayers.some(player => player.teamId === team.id));
+    return <section className="max-w-2xl space-y-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
+      <h2 className="text-lg font-black">{t.addEvaluation}</h2>
+      {evaluationStage === 'team' ? (
+        <FormField label={isAr ? '١. اختر الفئة' : '1. Choose the team'}>
+          <select aria-label={isAr ? 'اختر الفئة' : 'Choose the team'} className={inputCls} value=""
+            onChange={event => { if (event.target.value) { setEvaluationTeam(event.target.value); setEvaluationStage('player'); } }}>
+            <option value="">{isAr ? 'اختر فئة…' : 'Choose a team…'}</option>
+            {scopedTeams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+        </FormField>
+      ) : (
+        <FormField label={isAr ? '٢. اختر اللاعب' : '2. Choose the player'}>
+          <select aria-label={isAr ? 'اختر اللاعب' : 'Choose the player'} className={inputCls} value=""
+            onChange={event => {
+              const playerId = event.target.value;
+              if (scoped.some(player => player.id === playerId)) {
+                setForm(prev => ({ ...prev, playerId }));
+                setEvaluationStage('details');
+              }
+            }}>
+            <option value="">{t.selectPlayer}</option>
+            {scoped.map(player => <option key={player.id} value={player.id}>{player.name}</option>)}
+          </select>
+        </FormField>
+      )}
+      {evaluationStage === 'player' && <button type="button" onClick={() => setEvaluationStage('team')} className="me-3 min-h-[44px] rounded-lg border px-3 font-bold">{isAr ? 'رجوع' : 'Back'}</button>}
+      <button type="button" onClick={() => setShowForm(false)} className="min-h-[44px] rounded-lg border px-3 font-bold">{t.cancel}</button>
+    </section>;
+  }
+
   if (showForm) {
     const selectedPlayer = players.find(p => p.id === form.playerId);
     return (
@@ -309,7 +345,7 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label={`${t.selectPlayer} *`}>
               <select value={form.playerId} onChange={e => setForm(prev => ({ ...prev, playerId: e.target.value }))}
-                className={inputCls} disabled={!!form.id} required>
+                className={inputCls} disabled={!!form.id || activeRole === 'coach'} required>
                 <option value="">{t.selectPlayer}</option>
                 {activePlayers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
