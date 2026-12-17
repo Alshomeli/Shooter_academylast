@@ -1,0 +1,36 @@
+name: Studio video offline proof
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-video-worker-proof.yml'
+      - 'tests/fixtures/studio-video-*-prototype.*'
+      - 'tests/studio-video-*-prototype.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check local media tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check publication and worker in disposable local databases
+        run: |
+          node tests/studio-video-attestation-prototype.cjs
+          node tests/studio-video-worker-integration-prototype.cjs
