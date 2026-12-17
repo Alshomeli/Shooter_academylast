@@ -74,7 +74,7 @@ jobs:
             await p.locator('input[type=email]:visible').first().fill(emails[role]);
             const pass=p.locator('input[type=password]:visible').first();await pass.fill(pw[role]);
             const [res]=await Promise.all([p.waitForResponse(r=>r.url().startsWith(test+'/auth/v1/token?')&&r.request().method()==='POST'),pass.press('Enter')]);
-            stage='auth HTTP '+res.status();const body=await res.json();check(res.ok()&&body.access_token);
+            stage='auth HTTP '+res.status();const body=await res.json(); if(!res.ok()){const code=String(body.error_code||body.code||'unknown');if(/^[a-z0-9_]{1,40}$/.test(code))stage+=' '+code;} check(res.ok()&&body.access_token);
             headers={apikey:res.request().headers().apikey,Authorization:'Bearer '+body.access_token};check(body.user.id===ids[role]);
             stage='open menu';
             const btn=name=>p.getByRole('button',{name,exact:true});
@@ -98,13 +98,13 @@ jobs:
             const before=await records(sid);if(before.length===n) mode='relogin';if(mode==='save')check(!before.length);else validate(before,n);
             stage='select roster';
             await add.click();
-            const selects=p.locator('select:visible');await selects.nth(2).selectOption(session.team_id);stage='choose session';await selects.nth(3).selectOption(sid);
-            stage='roster';const absent=btn('غائب');await absent.first().waitFor();check(await absent.count()===n);
-            await absent.last().click();await p.getByRole('button',{name:/الباقون حاضرون/}).click();
+            const selects=p.locator('select:visible');await selects.nth(2).selectOption(session.team_id);stage='choose session';await selects.nth(3).selectOption(sid);if(role==='TEAM')check(!(await selects.nth(2).locator('option[value="qa-gk-category-20261217"]').count()));
+            stage='roster';const absent=p.locator('div.divide-y > div').getByRole('button',{name:/^(غائب|Absent)$/});await absent.first().waitFor();const rosterCount=await absent.count();stage='roster '+rosterCount+'/'+n;check(rosterCount===n);
+            await absent.last().click();await p.getByRole('button',{name:/الباقون حاضرون|Mark remaining present/}).click();
             stage=mode==='save'?'save attendance':'duplicate guard';
             const save=btn('حفظ الكل');allowed=mode==='save';await save.click();
             if(allowed){await save.waitFor({state:'hidden',timeout:30000});allowed=false;check(writes===n)}
-            else{await p.getByRole('alert').filter({hasText:/مسجل لهذه الجلسة/}).waitFor();check(writes===0)}
+            else{await p.getByRole('alert').filter({hasText:/مسجل لهذه الجلسة|already recorded/i}).waitFor();check(writes===0)}
             validate(await records(sid),n);
             console.log('PASS',role,mode,n);return true;
            }catch{console.error('FAIL',role,mode,stage,'requests',writes);return false}
