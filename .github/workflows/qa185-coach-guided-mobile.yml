@@ -76,8 +76,10 @@ jobs:
               await group().waitFor();
               stage='coach attendance choices';
               await navigate('attendance','record');
-              const attendance=page.getByRole('dialog',{name:/تسجيل حضور جديد|Record New Attendance/});
-              await attendance.waitFor();
+              const attendanceTitle=page.getByRole('heading',{name:/تسجيل حضور جديد|Record New Attendance/});
+              stage='attendance modal opened';await attendanceTitle.waitFor();
+              const attendance=attendanceTitle.locator('../..');
+              stage='select attendance team and session';
               await attendance.locator('select').first().selectOption(team);
               await attendance.getByText(/اختر الحصة لعرض قائمة الحضور|Choose the session to see the roster/).waitFor();
               assert.equal(await attendance.getByRole('button',{name:/الباقون حاضرون|Mark remaining present/}).count(),0);
@@ -87,8 +89,10 @@ jobs:
               console.log('PASS attendance: team then session then roster, no AI');
               stage='coach training steps';
               await dashboard();await navigate('training','add');
-              const training=page.getByRole('dialog',{name:/إضافة تدريب جديد|Add New Training/});
-              await training.waitFor();
+              const trainingTitle=page.getByRole('heading',{name:/إضافة تدريب جديد|Add New Training/});
+              stage='training wizard opened';await trainingTitle.waitFor();
+              const training=trainingTitle.locator('../..');
+              stage='choose team and schedule in training wizard';
               await training.locator('select').first().selectOption(team);
               const next=training.getByRole('button',{name:/^التالي$|^Next$/});
               const ai=training.getByRole('button',{name:/اقتراح بالذكاء الاصطناعي|AI suggestion/});
@@ -98,7 +102,7 @@ jobs:
               await training.locator('input[type=time]').fill('18:30');
               await training.locator('input[type=number]').fill('60');
               assert.equal(await ai.count(),0);
-              await next.click();await ai.waitFor();await ai.click();
+              await next.click();stage='verify AI appears only in the planning step';await ai.waitFor();await ai.click();
               await training.getByRole('button',{name:/اقترح لي حصة|Suggest a session/}).waitFor();
               assert.equal(await training.getByRole('button',{name:/اقترح لي حصة|Suggest a session/}).isEnabled(),true);
               console.log('PASS training: team, Bahrain date and time, title and objectives; AI appears only at planning step');
@@ -114,7 +118,7 @@ jobs:
               stage='confirm no application writes attempted';
               assert.equal(blocked,0);
               console.log('PASS no application writes or AI requests');
-            }catch{console.error('QA stopped at: '+stage);process.exitCode=1;}
+            }catch(error){console.error('QA stopped at: '+stage+' ['+(error?.name||'Error')+']');process.exitCode=1;}
             finally{
               if(authHeaders) await fetch(test+'/auth/v1/logout?scope=local',{method:'POST',headers:authHeaders}).catch(()=>{});
               await browser.close();
