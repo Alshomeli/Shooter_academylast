@@ -30,7 +30,7 @@ jobs:
       - name: Open the preview with the test manager
         env:
           SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
-          SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+          SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_QA172_MANAGER_PASSWORD }}
         working-directory: preview
         run: |
           test "$(git rev-parse HEAD)" = e5814cda14db883cee2d9409cd0e9a3baa4108d5

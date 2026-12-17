@@ -6,7 +6,7 @@ import {chromium} from 'playwright';
 const project='isqsnmtfdsmokbzvktkc';
 const backend='https://'+project+'.supabase.co';
 const origin='http://127.0.0.1:4173';
-const expectedSubject='a724c0aa-a2ec-4b3f-91b9-509eb3252374';
+const expectedSubject='52a22c23-73ac-40d8-9133-d8fe04fbd9fb';
 assert.equal(process.env.GITHUB_REF,'refs/heads/Staging-shooter');
 const key=process.env.SHOOTER_TEST_PUBLISHABLE_KEY,password=process.env.SHOOTER_TEST_MANAGER_PASSWORD;
 assert.ok(key&&password,'Shooter test manager credentials unavailable');
@@ -14,7 +14,7 @@ const {SHOOTER_TEST_MANAGER_PASSWORD: _pw, ...serverEnv}=process.env;
 const api=createClient(backend,key,{auth:{persistSession:false,autoRefreshToken:false}});
 let browser,app,session;
 try {
-  const login=await api.auth.signInWithPassword({email:'qa139-manager@example.invalid',password});
+  const login=await api.auth.signInWithPassword({email:'qa172-delete-manager@example.invalid',password});
   if(login.error){const code=String(login.error.code??'unknown');throw new Error('Test authentication: '+(/^[a-z_]{1,48}$/.test(code)?code:'unknown')+' (HTTP '+(Number(login.error.status)||0)+')');}
   assert.equal(login.data.user?.id,expectedSubject,'Signed in account did not match the configured test manager');
   session=login.data.session;
