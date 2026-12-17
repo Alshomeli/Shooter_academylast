@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Save, Eye, Upload, History, Globe, Sparkles, Film } from 'lucide-react';
+import { StudioImagePicker } from '@/components/StudioImagePicker';
+import { ShooterStudio, type StudioSection } from '@/components/ShooterStudio';
 import { PhotoVideoStudio } from '@/components/PhotoVideoStudio';
 import { askManagementAI } from '@/lib/ai-assistant';
 import type { Lang, Role, Staff } from '@/types';
-import { publishContent, readContentHistory, readManagerContent, resolveContentMedia, saveContent, uploadContentFile, type ContentItem, type ContentKind, type ContentRevision } from '@/lib/site-content';
+import { publishContent, readContentHistory, readManagerContent, resolveContentMedia, saveContent, setContentArchived, uploadContentFile, type ContentItem, type ContentKind, type ContentRevision } from '@/lib/site-content';
 import { featuredImageStyle, featuredPlayerValidationError } from '@/lib/featured-player';
 import { hasReviewedCurrentDraft } from '@/lib/content-review';
 import { programImages } from '@/data/public-academy';
@@ -19,8 +21,11 @@ const input='w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-s
 const button='inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50';
 export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;staff:Staff[]}) {
   const ar=lang==='ar';
+  const [studioSection,setStudioSection]=useState<StudioSection|null>(null);
   const [kind,setKind]=useState<ContentKind>('news');
   const [items,setItems]=useState<ContentItem[]>([]);
+  const [archivedItems,setArchivedItems]=useState<ContentItem[]>([]);
+  const [showArchived,setShowArchived]=useState(false);
   const [published,setPublished]=useState<{id:string;published_at:string}[]>([]);
   const [selected,setSelected]=useState<ContentItem|null>(null);
   const [isNew,setIsNew]=useState(false);
@@ -72,7 +77,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   const [showHistory,setShowHistory]=useState(false);
   const reload=useCallback(async()=>{
     setLoading(true);
-    try { const result=await readManagerContent();setItems(result.items);setPublished(result.published); }
+    try { const result=await readManagerContent();setItems(result.items.filter(item=>!item.archived_at));setArchivedItems(result.items.filter(item=>item.archived_at));setPublished(result.published); }
     catch(e){setError(e instanceof Error?e.message:String((e as {message?:string}).message||e));}
     finally{setLoading(false);}
   },[]);
@@ -196,14 +201,78 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   const updatePrograms=(rows:Program[])=>setField('programs_v1',JSON.stringify(rows));
   const programField=(p:Program,i:number,key:keyof Program,label:string)=><label className="block space-y-1"><span className="text-sm font-bold">{label}</span><input className={input} value={p[key]||''} disabled={busy} onChange={e=>{const rows=currentPrograms().map(row=>({...row}));rows[i][key]=e.target.value;updatePrograms(rows);}}/></label>;
   const field=(name:string,label:string,type='text')=><label className="block space-y-1" key={name}><span className="text-sm font-bold">{label}</span><input className={input} type={type} maxLength={name==='title'?200:1000} value={selected?.payload[name]||''} onChange={e=>setField(name,e.target.value)} disabled={busy}/></label>;
-  const upload=(name:string,label:string,video=false)=><label className="block space-y-2"><span className="flex items-center gap-2 text-sm font-bold"><Upload size={16}/>{label}</span><input type="file" accept={video?'video/mp4':'image/jpeg,image/png,image/webp'} disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run(async()=>{const path=await uploadContentFile(file,video);setPreview(null);setSelected(s=>s?{...s,payload:{...s.payload,[`${name}_path`]:path,[name]:''}}:s);setMessage('تم رفع الملف. احفظ المسودة لربطه بالمحتوى.');});e.target.value='';}}/><p className="text-xs text-slate-500 dark:text-slate-400">{selected?.payload[`${name}_path`]?'ملف مرفوع':selected?.payload[name]?'ملف من الموقع الحالي':video?'MP4 · 20 MB':'JPG / PNG / WebP · 5 MB'}</p></label>;
+  const withImageUpload=async(task:()=>Promise<void>)=>{
+    setBusy(true);setMessage('');
+    try{await task();}finally{setBusy(false);}
+  };
+  const upload=(name:string,label:string,video=false)=>{
+    const storeSelectedFile=async(file:File)=>{
+      const path=await uploadContentFile(file,video);
+      setPreview(null);setSelected(s=>s?{...s,payload:{...s.payload,[`${name}_path`]:path,[name]:''}}:s);
+      setMessage(ar?'تم رفع الملف. احفظ المسودة لربطه بالمحتوى.':'File uploaded. Save the draft to attach it.');
+    };
+    const hint=selected?.payload[`${name}_path`]?(ar?'ملف مرفوع':'Existing upload'):selected?.payload[name]?(ar?'ملف من الموقع الحالي':'Current site file'):video?(ar?'MP4 · 20 MB · 45 ثانية كحد أقصى':'MP4 · 20 MB · up to 45 seconds'):'JPG / PNG / WebP · 5 MB';
+    return <div className="space-y-1">
+      {video?<label className="block space-y-2"><span className="flex items-center gap-2 text-sm font-bold"><Upload size={16}/>{label}</span>
+        <input type="file" accept="video/mp4" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run(()=>storeSelectedFile(file));e.target.value='';}}/>
+      </label>:<StudioImagePicker lang={lang} label={label} disabled={busy} onImage={file=>withImageUpload(()=>storeSelectedFile(file))}/>}
+      <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>
+    </div>;
+  };
+  const discardSelectedDraft=()=>{
+    if(!selected || selected.kind==='contact' || published.some(item=>item.id===selected.id)) return;
+    if(!window.confirm(ar?'تحذف هالمسودة من القائمة؟ تقدر تسترجع المسودة المحفوظة من سلة المسودات. المحتوى المنشور والصور ما تتغير.':'Remove this draft from the list? Saved drafts can be restored from trash. Published content and images will not change.')) return;
+    const target=selected;
+    void run(async()=>{
+      if(!isNew){await setContentArchived(target,true);await reload();}
+      setSelected(null);setIsNew(false);setPreview(null);setShowHistory(false);
+      setMessage(ar?'تمت إزالة المسودة من القائمة.':'The draft was removed from the list.');
+    });
+  };
+  const navigateStudio=(section:StudioSection)=>{
+    const nextKind=section==='gallery'?'gallery':section==='news'?'news':'contact';
+    if(selected?.kind!==nextKind){
+      const stored=items.find(item=>item.id===selected?.id);
+      if(selected && (isNew || !stored || JSON.stringify(stored.payload)!==JSON.stringify(selected.payload) || stored.sort_order!==selected.sort_order)
+        && !window.confirm(ar?'عندك تعديلات غير محفوظة. تنتقل بدون حفظ؟':'Leave your unsaved edits?')) return;
+      const next=nextKind==='contact'?items.find(item=>item.kind==='contact'):null;
+      setKind(nextKind);setSelected(next?{...next,payload:{...next.payload}}:null);
+      setIsNew(false);setPreview(null);setAiProposal('');setShowHistory(false);
+    }
+    setStudioSection(section);
+    if(section==='gallery'||section==='news'||section==='contact'){
+      const target=section==='contact'?(selected?.kind==='contact'||items.some(item=>item.kind==='contact')?'home-section-contact':'studio-content-editor'):'studio-content-editor';
+      requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({block:'start'}));
+    }
+  };
   return <section className="space-y-5" dir={ar?'rtl':'ltr'}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{ar?'إدارة الموقع':'Website content'}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{ar?'المسودات خاصة. التعديلات تظهر للزوار بعد النشر فقط.':'Drafts are private. Visitors see changes only after publishing.'}</p></div><a href="/" target="_blank" rel="noopener noreferrer" className={button}><Globe size={16}/>{ar?'فتح الموقع':'Open website'}</a></div>
     <div className="grid grid-cols-2 gap-3"><div className={box}>{ar?'منشور':'Published'} <b>{published.length}</b></div><div className={box}>{ar?'غير منشور':'Unpublished'} <b>{items.filter(i=>!published.some(p=>p.id===i.id)).length}</b></div></div>
     {error&&<div role="alert" className="rounded-lg bg-red-100 p-3 text-red-900">{error}<button className="ms-3 underline" onClick={()=>void reload()}>{ar?'إعادة التحميل':'Reload'}</button></div>}
     {message&&<p role="status" className="rounded-lg bg-green-100 p-3 text-green-900">{message}</p>}
+    <ShooterStudio lang={lang} busy={busy||loading}
+      section={selected?.kind==='contact'?studioSection:null}
+      payload={selected?.kind==='contact'?selected.payload:items.find(item=>item.kind==='contact')?.payload??{}}
+      programs={selected?.kind==='contact'?currentPrograms():defaultPrograms}
+      onChoose={navigateStudio} onField={setField}
+      onSave={()=>void run(async()=>{await save();setMessage(ar?'تم حفظ المسودة؛ لم تُنشر.':'Draft saved; not published.');})} />
+    <div className={box}>
+      <button type="button" className="font-bold underline" aria-expanded={showArchived} onClick={()=>setShowArchived(value=>!value)}>
+        {ar?'سلة المسودات':'Draft trash'} ({archivedItems.length})
+      </button>
+      {showArchived&&<div className="mt-3 space-y-2">
+        {archivedItems.length===0&&<p className="text-sm">{ar?'ما فيه مسودات محذوفة.':'No discarded drafts.'}</p>}
+        {archivedItems.map(item=><div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2" key={item.id}>
+          <span className="break-all text-sm font-semibold">{item.payload.title||(ar?'مسودة بدون عنوان':'Untitled draft')}</span>
+          <button type="button" className={button} disabled={busy} onClick={()=>void run(async()=>{
+            await setContentArchived(item,false);await reload();
+            setMessage(ar?'تم استرجاع المسودة بدون نشر.':'Draft restored without publishing.');
+          })}>{ar?'استرجاع كمسودة':'Restore as draft'}</button>
+        </div>)}
+      </div>}
+    </div>
     <nav className="flex flex-wrap gap-2" aria-label="أقسام المحتوى">{kinds.map(k=><button key={k.kind} disabled={busy} onClick={()=>{setKind(k.kind);setSelected(null);setPreview(null);setAiProposal('');setShowHistory(false);}} className={`${button} ${kind!==k.kind?'!bg-slate-600':''}`}>{ar?k.ar:k.en}</button>)}<button type="button" disabled={busy} className={`${button} !bg-slate-800 dark:!bg-slate-700`} onClick={()=>{setKind('news');setSelected({id:crypto.randomUUID(),kind:'news',payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setAiProposal('');setShowHistory(false);}}><Sparkles size={16}/>{ar?'المكونات / أدوات الكتابة الذكية':'Components / AI writing tools'}</button><button type="button" disabled={busy} className={`${button} !bg-slate-800 dark:!bg-slate-700`} onClick={()=>{setKind('video');setSelected({id:crypto.randomUUID(),kind:'video',payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setAiProposal('');setShowHistory(false);}}><Film size={16}/>{ar?'المكونات / أدوات إنشاء الفيديو':'Components / Video creation tools'}</button></nav>
-    <div className="grid gap-5 lg:grid-cols-[minmax(230px,1fr)_2fr]">
+    <div id="studio-content-editor" className="grid scroll-mt-24 gap-5 lg:grid-cols-[minmax(230px,1fr)_2fr]">
       <div className={`${box} space-y-3`}><button className={`${button} w-full`} disabled={busy||loading||kind==='contact'&&items.some(i=>i.kind==='contact')} onClick={()=>{setSelected({id:crypto.randomUUID(),kind,payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setShowHistory(false);}}><Plus size={16}/>{ar?'إضافة محتوى':'Add content'}</button>
         {loading?<p role="status">{ar?'جارٍ التحميل…':'Loading…'}</p>:items.filter(i=>i.kind===kind).map(i=><button className={`${input} text-start ${selected?.id===i.id?'!border-red-600':''}`} disabled={busy} key={i.id} onClick={()=>{setSelected({...i,payload:{...i.payload}});setIsNew(false);setPreview(null);setShowHistory(false);}}><b className="block truncate">{i.payload.title||'روابط التواصل'}</b><span className="text-xs">{published.some(p=>p.id===i.id)?'منشور':'مسودة / مخفي'} · {i.sort_order}</span></button>)}
         {!loading&&!items.some(i=>i.kind===kind)&&<p className="text-sm">{ar?'لا يوجد محتوى في هذا القسم.':'No content in this section.'}</p>}
@@ -308,9 +377,12 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
               {programField(p,i,'body','الوصف')}
               {programField(p,i,'body_en','Description (English)')}
               {programField(p,i,'image','رابط الصورة HTTPS أو مسار موقع محلي')}
-              <label className="block text-sm font-bold">رفع صورة جديدة
-                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void run(async()=>{const path=await uploadContentFile(file,false);const rows=currentPrograms().map(row=>({...row}));rows[i].image_path=path;rows[i].image='';updatePrograms(rows);setMessage('تم رفع الصورة؛ احفظ المسودة ثم انشرها.');});e.target.value='';}}/>
-              </label>
+              <StudioImagePicker lang={lang} label={ar?'رفع صورة جديدة':'Upload new image'} disabled={busy} onImage={file=>withImageUpload(async()=>{
+                const path=await uploadContentFile(file,false);
+                const rows=currentPrograms().map(row=>({...row}));
+                rows[i].image_path=path;rows[i].image='';updatePrograms(rows);
+                setMessage(ar?'تم رفع الصورة؛ احفظ المسودة ثم عاينها.':'Image uploaded; save and preview the draft.');
+              })}/>
               {p.image_path&&<p className="text-xs">صورة مرفوعة في التخزين: {p.image_path}</p>}
             </div>)}
             <button className={button} type="button" disabled={busy||currentPrograms().length>=12} onClick={()=>updatePrograms([...currentPrograms(),{title:'برنامج جديد',body:'',image:''}])}><Plus size={16}/>إضافة برنامج جديد</button>
@@ -398,6 +470,10 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
           {!isNew&&kind!=='contact'&&published.some(p=>p.id===selected.id)&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{await publishContent(selected,false);await reload();setSelected(null);setMessage('تم إخفاء المحتوى؛ المسودة محفوظة.');})}>إخفاء</button>}
           {!isNew&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{setHistory(await readContentHistory(selected.id));setShowHistory(true);})}><History size={16}/>سجل النسخ</button>}
         </div>
+        {selected.kind!=='contact'&&!published.some(item=>item.id===selected.id)&&
+          <button type="button" className="rounded-lg border border-red-400 px-4 py-2 text-sm font-bold text-red-700 disabled:opacity-50 dark:text-red-300" disabled={busy} onClick={discardSelectedDraft}>
+            {ar?'حذف المسودة':'Delete draft'}
+          </button>}
         {preview&&<article className="space-y-2 rounded-xl border border-red-200 p-4"><h3 className="font-black">معاينة — غير منشورة</h3>{preview.payload.image&&<img className="max-h-80 w-full object-contain" src={preview.payload.image} alt={preview.payload.alt||preview.payload.title}/>}
         {preview.payload.featured_enabled!=='false'&&preview.payload.featured_image&&<div className="academy-home"><section className="ah-hero ah-hero-featured ah-featured-preview" aria-label="معاينة واجهة لاعب الشهر"><img className="ah-hero-image" src="/parent-hero.png" alt="خلفية واجهة الأكاديمية"/><div className="ah-hero-shade"/><img className="ah-featured-cutout" style={featuredImageStyle(preview.payload)} src={preview.payload.featured_image} alt={preview.payload.featured_name||'لاعب الشهر'}/><div className="ah-hero-content"><p className="ah-eyebrow">شغف اليوم. أبطال الغد.</p><h2 className="ah-preview-heading">هنا تبدأ رحلتك الكروية</h2><aside className="ah-featured-honor"><span>{preview.payload.featured_heading||'لاعب الشهر'}</span><strong>{preview.payload.featured_name}</strong><p>{preview.payload.featured_body}</p></aside></div></section></div>} {preview.payload.video&&<video className="max-h-80 w-full" controls playsInline src={preview.payload.video} poster={preview.payload.poster}/>}<h4 className="font-bold">{preview.payload.title}</h4><p className="whitespace-pre-wrap">{preview.payload.body}</p>{kind==='contact'&&contacts.map(c=><p className="break-all" key={c}>{c}: {preview.payload[c]}</p>)}{(preview.payload.title_en||preview.payload.body_en||preview.payload.featured_heading_en||preview.payload.featured_body_en)&&<section lang="en" dir="ltr" className="rounded-xl border border-slate-400 p-3 text-start"><h4 className="font-bold">English text preview</h4><strong>{preview.payload.title_en||preview.payload.featured_heading_en}</strong><p>{preview.payload.body_en||preview.payload.featured_body_en}</p></section>}</article>}
         {showHistory&&<div className="space-y-2"><h3 className="font-bold">النسخ السابقة — الاسترجاع يحفظ كمسودة</h3>{history.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><span>نسخة {h.version} · {new Date(h.changed_at).toLocaleString('ar-BH')} · {h.action} · {h.changed_by ? staff.find(s=>s.userId===h.changed_by)?.name || 'الإدارة' : 'محتوى أولي'}</span><button className={button} disabled={busy} onClick={()=>void run(async()=>{const saved=await saveContent({...selected,payload:h.payload,sort_order:h.sort_order},false);setPreview(null);setSelected(saved);setHistory(await readContentHistory(selected.id));await reload();setMessage('تم استرجاع النسخة كمسودة. اضغط نشر لاعتمادها.');})}>استرجاع كمسودة</button></div>)}</div>}
