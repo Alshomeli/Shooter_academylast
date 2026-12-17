@@ -7,6 +7,14 @@ import { RootErrorBoundary } from './components/RootErrorBoundary.tsx';
 import { prefs } from './lib/preferences.ts';
 import './index.css';
 
+// Keep fonts non-blocking while avoiding an inline HTML load handler.
+const cairoStylesheet = document.querySelector<HTMLLinkElement>('#cairo-async-stylesheet');
+if (cairoStylesheet) {
+  const activateCairo = () => { cairoStylesheet.media = 'all'; };
+  if (cairoStylesheet.sheet) activateCairo();
+  else cairoStylesheet.addEventListener('load', activateCairo, { once: true });
+}
+
 const PublicJoin = lazy(() => import('./views/PublicJoin.tsx'));
 const App = lazy(() => import('./App.tsx'));
 const AcademyHome = lazy(() => import('./views/AcademyHome.tsx'));
