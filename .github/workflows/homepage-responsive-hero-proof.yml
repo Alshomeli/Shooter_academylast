@@ -1,0 +1,61 @@
+name: Homepage responsive hero browser proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/homepage-responsive-hero-proof.yml'
+      - 'index.html'
+      - 'src/views/AcademyHome.tsx'
+      - 'public/images/1000391344*'
+permissions:
+  contents: read
+jobs:
+  hero-selection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      VITE_SUPABASE_URL: 'http://127.0.0.1:54321'
+      VITE_SUPABASE_ANON_KEY: 'hero-ui-fixture-not-an-api-key'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify hero candidates at three screen densities
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort >/tmp/hero-preview.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          const origin='http://127.0.0.1:4173';
+          let ready=false;
+          for(let i=0;i<60;i++){
+            try {if((await fetch(origin)).ok){ready=true;break;}}catch{}
+            await new Promise(r=>setTimeout(r,250));
+          }
+          assert.ok(ready,'Disposable preview did not start');
+          const browser=await chromium.launch();
+          try {
+            for(const [width,dpr,expected] of [[390,1,'1000391344-768.webp'],[390,3,'1000391344-1280.webp'],[1440,1,'1000391344.jpg']]){
+              const ctx=await browser.newContext({viewport:{width,height:800},deviceScaleFactor:dpr});
+              await ctx.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+              const page=await ctx.newPage();
+              const heroRequests=[];
+              page.on('request',r=>{const path=new URL(r.url()).pathname;if(path.startsWith('/images/1000391344'))heroRequests.push(path);});
+              await page.goto(origin);
+              const hero=page.locator('img[src="/images/1000391344.jpg"]');
+              await hero.waitFor({state:'visible',timeout:15000});
+              await page.waitForFunction(()=>{const img=document.querySelector('img[src="/images/1000391344.jpg"]');return img?.complete && img.naturalWidth>0;});
+              assert.equal(new URL(await hero.evaluate(img=>img.currentSrc)).pathname,'/images/'+expected);
+              assert.deepEqual([...new Set(heroRequests)],['/images/'+expected],'Preload and displayed hero must select the same asset');
+              console.log('PASS',width,'CSS pixels, DPR',dpr,expected,'requests='+heroRequests.length);
+              await ctx.close();
+            }
+          } finally { await browser.close(); }
+          JS
