@@ -125,3 +125,12 @@ test('public content waits for the page load and runs once; cleanup cancels both
     if (oldDocument) Object.defineProperty(globalThis, 'document', oldDocument); else delete globalThis.document;
   }
 });
+
+
+test('high-density phones have a lighter middle-sized banner without dropping the fallback', () => {
+  assert.ok(preload.includes('/images/1000391344-768.webp 768w, /images/1000391344-1280.webp 1280w, /images/1000391344.jpg 1918w'));
+  const photo = readFileSync(new URL('../public/images/1000391344-1280.webp', import.meta.url));
+  const full = readFileSync(new URL('../public/images/1000391344.jpg', import.meta.url));
+  assert.equal(photo.toString('ascii', 8, 12), 'WEBP');
+  assert.ok(photo.length < full.length * 0.6);
+});
