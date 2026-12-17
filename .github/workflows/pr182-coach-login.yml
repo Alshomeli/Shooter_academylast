@@ -1,0 +1,109 @@
+name: PR 182 coach mobile login (test only)
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/pr182-coach-login.yml']
+permissions:
+  contents: read
+jobs:
+  login:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 53b9608a8a8a1e5632b02140d92962156a39b034
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Install temporary browser runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/shooter-browser"
+          npm install --prefix "$RUNNER_TEMP/shooter-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/shooter-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build pinned snapshot against Shooter test only
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]] || { echo 'Missing non-privileged Shooter test key'; exit 1; }
+          npm run build
+      - name: Verify coach login on mobile and revoke test session
+        env:
+          TEST_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+        run: |
+          test -n "$TEST_PASSWORD" || { echo 'Shooter test account unavailable on this branch'; exit 1; }
+          env -u TEST_PASSWORD python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:4173/ -o /dev/null
+          node --input-type=commonjs <<'JS'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/shooter-browser/node_modules/playwright');
+          const local = 'http://127.0.0.1:4173';
+          const test = 'https://isqsnmtfdsmokbzvktkc.supabase.co';
+          async function main() {
+            const passwordValue = process.env.TEST_PASSWORD;
+            delete process.env.TEST_PASSWORD;
+            const browser = await chromium.launch();
+            let token, apiKey;
+            let stage = 'open login form';
+            try {
+              const context = await browser.newContext({ viewport: {width: 412, height: 915}, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+              await context.route('**/*', route => {
+                const url = new URL(route.request().url());
+                const read = ['GET','HEAD','OPTIONS'].includes(route.request().method());
+                const login = url.origin === test && url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password';
+                return (read && [local, test].includes(url.origin)) || login ? route.continue() : route.abort();
+              });
+              const page = await context.newPage();
+              page.setDefaultTimeout(15000);
+              await page.goto(local + '/?view=login', { waitUntil: 'domcontentloaded' });
+              const password = page.locator('input[type=password]:visible').first();
+              const email = page.locator('input[type=email]:visible').first();
+              await email.fill('qa139-coach-a@example.invalid');
+              await password.fill(passwordValue);
+              stage = 'Shooter test authentication';
+              const [response] = await Promise.all([
+                page.waitForResponse(response => {
+                  const url = new URL(response.url());
+                  return url.origin === test && url.pathname === '/auth/v1/token' &&
+                    url.searchParams.get('grant_type') === 'password' && response.request().method() === 'POST';
+                }),
+                password.press('Enter')
+              ]);
+              const body = await response.json();
+              token = body.access_token;
+              apiKey = response.request().headers()['apikey'];
+              if (!response.ok() || !token || body.user?.id !== 'f51fd163-80b3-4eec-b06c-765413703c90') throw Error();
+              stage = 'leave login screen after authentication';
+              await password.waitFor({ state: 'hidden' });
+              if (new URL(page.url()).origin !== local) throw Error();
+              stage = 'verify authenticated coach role';
+              const profile = await fetch(test + '/rest/v1/staff?select=role,status&user_id=eq.' + body.user.id, {
+                headers: { Authorization: 'Bearer ' + token, apikey: apiKey }
+              });
+              const rows = await profile.json();
+              if (!profile.ok || rows.length !== 1 || rows[0].role !== 'coach' || rows[0].status !== 'active') throw Error();
+              console.log('PASS: mobile coach login and active role verified on Shooter test');
+            } catch {
+              console.error('FAIL: ' + stage);
+              process.exitCode = 1;
+            } finally {
+              try {
+                if (token) {
+                  const end = await fetch(test + '/auth/v1/logout?scope=local', {
+                    method: 'POST', headers: { Authorization: 'Bearer ' + token, apikey: apiKey }
+                  });
+                  if (!end.ok) throw Error();
+                  console.log('PASS: test session signed out');
+                }
+              } catch { console.error('FAIL: session cleanup'); process.exitCode = 1; }
+              await browser.close();
+            }
+          }
+          main().catch(() => { console.error('Browser could not start'); process.exitCode = 1; });
+          JS
