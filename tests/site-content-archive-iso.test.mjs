@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+const migration=readFileSync(new URL('../supabase/migrations/20261014185958_manager_public_content.sql',import.meta.url),'utf8');
+test('discard and restore preserve private content, assets and revisions without resurfacing a snapshot',async()=>{
+  const db=new PGlite();
+  try {
+    await db.exec(`create role anon; create role authenticated;
+      create schema auth; create schema internal; create schema storage;
+      create table auth.users(id uuid primary key);
+      insert into auth.users values('00000000-0000-4000-8000-000000000001'),('00000000-0000-4000-8000-000000000002');
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create table public.staff(user_id uuid, role text, status text);
+      insert into public.staff values('00000000-0000-4000-8000-000000000001','manager','active'),('00000000-0000-4000-8000-000000000002','coach','active');
+      create function internal.has_role(roles text[]) returns boolean language sql stable security definer set search_path='' as $$select exists(select 1 from public.staff where user_id=auth.uid() and status='active' and role=any(roles))$$;
+      grant usage on schema public,auth,internal,storage to anon,authenticated;
+      create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+      create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text);
+      alter table storage.objects enable row level security;
+      grant select,insert,update,delete on storage.objects to anon,authenticated;
+    `);
+    await db.exec(migration);
+
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261217213000_archive_academy_content_drafts.sql',import.meta.url),'utf8'));
+    const id='00000000-0000-4000-8000-000000000010';
+    const contact='acade000-0000-4000-8000-000000000007';
+    const archive=(version,value)=>db.query('select public.set_academy_content_archived($1,$2,$3)',[id,version,value]);
+    const publish=(version,value)=>db.query('select public.publish_academy_content($1,$2,$3)',[id,version,value]);
+    const draft=async()=> (await db.query('select * from public.academy_content_drafts where id=$1',[id])).rows[0];
+    const snapshot=async()=> (await db.query('select * from public.academy_content_public where id=$1',[id])).rows[0];
+    const manager='00000000-0000-4000-8000-000000000001';
+    const coach='00000000-0000-4000-8000-000000000002';
+    await db.exec(`set role authenticated; set request.jwt.claim.sub='${manager}';
+      insert into public.academy_content_drafts(id,kind,payload,sort_order)
+        values('${id}','news','{"title":"Draft","image_path":"keep.jpg"}',42);
+      insert into storage.objects(bucket_id,name) values('academy-content','keep.jpg');`);
+    await db.exec('reset role; set role anon');
+    await assert.rejects(archive(1,true),/permission denied/);
+    await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub='${coach}'`);
+    await assert.rejects(archive(1,true),/Manager access required/);
+    await db.exec(`set request.jwt.claim.sub='${manager}'`);
+    await assert.rejects(db.query('select public.set_academy_content_archived($1,1,true)',[contact]),/Shared contact/);
+    await assert.rejects(archive(0,true),/Content changed/);
+    await assert.rejects(archive(1,null),/Archive state required/);
+    await publish(1,true);
+    await assert.rejects(archive(2,true),/Currently published/);
+    await publish(2,false);
+    await archive(3,true);
+    const archived=await draft();
+    assert.ok(archived.archived_at);
+    assert.equal(archived.version,4);
+    assert.deepEqual(archived.payload,{title:'Draft',image_path:'keep.jpg'});
+    assert.equal(archived.sort_order,42);
+    assert.equal(await snapshot(),undefined);
+    await assert.rejects(publish(4,true),/Restore archived/);
+    await assert.rejects(db.query(`insert into public.academy_content_public(id,kind,payload,sort_order) values($1,'news','{}',1)`,[id]),/Restore archived/);
+    await assert.rejects(db.query('update public.academy_content_drafts set archived_at=null where id=$1',[id]),/permission denied/);
+    await assert.rejects(archive(3,false),/Content changed/);
+    await archive(4,false);
+    const restored=await draft();
+    assert.equal(restored.version,5);
+    assert.equal(restored.archived_at,null);
+    assert.deepEqual(restored.payload,archived.payload);
+    assert.equal(await snapshot(),undefined);
+    assert.equal((await db.query("select count(*)::int as count from storage.objects where name='keep.jpg'")).rows[0].count,1);
+    const history=(await db.query('select action from public.academy_content_revisions where content_id=$1 order by version',[id])).rows;
+    assert.deepEqual(history.map(row=>row.action),['created','published','hidden','archived','restored']);
+    await publish(5,true);
+    assert.ok(await snapshot());
+  } finally {await db.close();}
+});

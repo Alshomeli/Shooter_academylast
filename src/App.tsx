@@ -734,7 +734,7 @@ export default function App() {
         setMobileOpen={setMobileOpen}
       />
 
-      <div className="flex-1 flex flex-col min-h-screen overflow-x-hidden">
+      <div className={`flex-1 flex flex-col min-h-screen overflow-x-hidden ${safeCurrentTab === 'site-content' ? 'min-w-0' : ''}`}>
         {/* Header */}
         <header className={`border-b py-3 sm:py-4 px-4 sm:px-6 lg:px-8 flex flex-wrap gap-3 items-center justify-between shadow-sm shrink-0 transition-colors duration-300 ${
           darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100'
