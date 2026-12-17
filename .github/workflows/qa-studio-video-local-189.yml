@@ -1,0 +1,100 @@
+name: Studio real video upload on disposable Supabase
+on:
+  push:
+    branches: [qa/studio-video-local-189]
+    paths: ['.github/workflows/qa-studio-video-local-189.yml']
+permissions:
+  contents: read
+jobs:
+  upload:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/qa/studio-video-local-189'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_ACCESS_TOKEN: ""
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install app and Chromium
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps --only-shell chromium
+      - name: Start disposable local Auth, database and Storage
+        run: |
+          test ! -f supabase/.temp/project-ref
+          test -z "$SUPABASE_ACCESS_TOKEN"
+          npx --yes supabase@2 start -x studio,imgproxy,inbucket,edge-runtime,realtime,logflare,vector,supavisor,postgres-meta
+      - name: Exercise Studio video picker with real local Storage
+        run: |
+          command -v ffmpeg >/dev/null || sudo apt-get install -y ffmpeg
+          ffmpeg -v error -y -f lavfi -i color=c=red:s=320x180:r=8 -t 3 -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/studio-small.mp4
+          ffmpeg -v error -y -f lavfi -i color=c=blue:s=320x180:r=8 -t 46 -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/studio-long.mp4
+          cat > .studio-video-real-qa.mjs <<'STUDIO_QA'
+          import assert from 'node:assert/strict';
+          import {execFileSync,spawn} from 'node:child_process';
+          import {chromium} from 'playwright';
+          import {createClient} from '@supabase/supabase-js';
+          assert.equal(process.env.GITHUB_REF,'refs/heads/qa/studio-video-local-189');
+          const out=execFileSync('npx',['--yes','supabase@2','status','-o','env'],{encoding:'utf8',env:{...process.env,SUPABASE_ACCESS_TOKEN:''}});
+          const env=Object.fromEntries(out.split('\n').filter(l=>/^[A-Z_]+=/.test(l)).map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1).trim().replace(/^"|"$/g,'')]));
+          const local=env.API_URL;
+          assert.match(local,/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/);
+          const key=env.ANON_KEY||env.PUBLISHABLE_KEY, service=env.SERVICE_ROLE_KEY||env.SECRET_KEY;
+          assert.ok(key&&service,'Disposable local credentials unavailable');
+          const adm=createClient(local,service,{auth:{persistSession:false,autoRefreshToken:false}});
+          const check=(r,thing)=>{if(r.error)throw new Error(thing+' failed: '+(r.error.code??r.error.status??'unknown'));return r.data;};
+          const email='studio-local-'+crypto.randomUUID()+'@example.invalid', password='Local-'+crypto.randomUUID()+'!9';
+          const actor=check(await adm.auth.admin.createUser({email,password,email_confirm:true}),'Synthetic user');
+          check(await adm.from('staff').insert({id:'studio-'+crypto.randomUUID(),user_id:actor.user.id,name:'Synthetic Studio Manager',email,role:'manager',status:'active',joined_date:'2026-12-17'}),'Synthetic manager');
+          const api=createClient(local,key,{auth:{persistSession:false,autoRefreshToken:false}});
+          const {session}=check(await api.auth.signInWithPassword({email,password}),'Synthetic sign-in');
+          let browser,app,step='start';
+          try {
+           const origin='http://127.0.0.1:4173';
+           app=spawn('node',['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4173','--strictPort'],{env:{...process.env,VITE_SUPABASE_URL:local,VITE_SUPABASE_ANON_KEY:key,VITE_ENABLE_FAMILY_RECEIPTS:'false'},stdio:'ignore'});
+           for(let i=0;i<120;i++){try {if((await fetch(origin)).ok)break;}catch{}if(i===119)throw new Error('Local web app startup timed out');await new Promise(r=>setTimeout(r,150))}
+           browser=await chromium.launch();
+           const testPage=await browser.newPage({viewport:{width:390,height:844},locale:'ar-BH'});
+           await testPage.addInitScript(session=>localStorage.setItem('sb-127-auth-token',JSON.stringify(session)),session);
+           const initial=check(await api.storage.from('academy-content').list(),'Initial storage list');
+           step='studio entry';
+           await testPage.goto(origin+'/?tab=site-content&lang=ar',{waitUntil:'domcontentloaded'});
+           await testPage.getByRole('heading',{name:/استوديو شوتر|Shooter Studio/}).waitFor({timeout:35000});
+           await testPage.getByRole('button',{name:/^(الفيديو|Videos)$/}).click();
+           await testPage.getByRole('button',{name:/إضافة محتوى|Add content/}).click();
+           const picker=testPage.locator('input[type=file][accept="video/mp4"]');
+           step='upload a real three-second video';
+           await picker.setInputFiles('/tmp/studio-small.mp4');
+           await testPage.getByRole('status').filter({hasText:/تم رفع الملف|File uploaded/}).waitFor({timeout:20000});
+           const after=check(await api.storage.from('academy-content').list(),'Uploaded storage list');
+           assert.equal(after.length,initial.length+1,'Exactly one stored video is required');
+           const item=after.find(x=>!initial.some(y=>y.name===x.name));
+           assert.equal(item.metadata?.mimetype,'video/mp4');
+           const data=check(await api.storage.from('academy-content').download(item.name),'Manager downloads uploaded video');
+           assert.ok(data.size>0);
+           console.log('PASS: actual 3-second browser video upload and manager download');
+           step='reject a real overlong clip';
+           await picker.setInputFiles('/tmp/studio-long.mp4');
+           await testPage.getByRole('alert').filter({hasText:/45 ثانية/}).waitFor({timeout:15000});
+           assert.equal(check(await api.storage.from('academy-content').list(),'Storage after long clip').length,after.length);
+           await testPage.close();
+           await check(await api.storage.from('academy-content').remove([item.name]),'Disposable file cleanup');
+           console.log('PASS: 46-second video rejected before Storage; no publication or saved content');
+          } catch(e) {
+           console.error('Studio video test failed at '+step+': '+String(e.message).split('\n')[0]);
+           process.exitCode=1;
+          } finally {
+           await browser?.close();await api.auth.signOut({scope:'local'});app?.kill('SIGTERM');
+          }
+          STUDIO_QA
+          node .studio-video-real-qa.mjs
+      - name: Stop disposable services
+        if: always()
+        run: npx --yes supabase@2 stop --no-backup || true
