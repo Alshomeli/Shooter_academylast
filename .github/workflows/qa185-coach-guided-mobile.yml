@@ -56,7 +56,13 @@ jobs:
                 if([origin,test].includes(url.origin)&&['GET','HEAD','OPTIONS'].includes(method))return route.continue();
                 if(url.origin===test&&method==='POST'&&url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return route.continue();
                 if(url.origin===test&&method==='POST'&&readRpc.some(x=>url.pathname==='/rest/v1/rpc/'+x))return route.continue();
-                if(url.origin===test&&['POST','PATCH','PUT','DELETE'].includes(method))blocked++;
+                if(url.origin===test&&['POST','PATCH','PUT','DELETE'].includes(method)){
+                  blocked++;
+                  const safePath=url.pathname.split('/').slice(0,5).join('/');
+                  if(/^\/(rest\/v1(?:\/rpc)?|auth\/v1|functions\/v1|storage\/v1)\/[a-z0-9_\-/]+$/i.test(safePath))
+                    console.log('BLOCKED '+method+' '+safePath+' at '+stage);
+                  else console.log('BLOCKED '+method+' unclassified endpoint at '+stage);
+                }
                 return route.abort();
               });
               const page=await ctx.newPage();page.setDefaultTimeout(15000);
