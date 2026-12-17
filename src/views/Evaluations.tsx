@@ -169,14 +169,15 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
         ...form,
         developmentPriorities: form.developmentPriorities.map(p => p.trim()).filter(Boolean),
       };
-      const evalId = await db.savePlayerEvaluation(payload);
-      setForm(prev => ({ ...prev, id: evalId }));
-      if (publish) await db.publishPlayerEvaluation(form.id || evalId);
+      const saved = await db.savePlayerEvaluation(payload);
+      setForm(prev => ({ ...prev, id: saved.id, version: saved.version }));
+      if (publish) await db.publishPlayerEvaluation(saved.id);
       await onRefresh();
       setFilterKind(form.evaluationType || 'outfield');
       setShowForm(false);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : (isAr ? 'حدث خطأ' : 'An error occurred'));
+      const message = typeof err === 'object' && err !== null && 'message' in err ? String(err.message) : '';
+      setError(message.includes('STALE_RECORD') ? (isAr ? 'تغير التقييم منذ فتحه. احفظ ملاحظاتك وأعد فتح أحدث نسخة قبل التعديل.' : 'This evaluation changed. Keep your notes and reopen the latest version before editing.') : (message || (isAr ? 'حدث خطأ' : 'An error occurred')));
     } finally { setSaving(false); }
   };
 

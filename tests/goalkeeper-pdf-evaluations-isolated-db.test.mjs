@@ -173,3 +173,21 @@ test('inactive and goalkeeper categories cannot replace a player age category',a
  await assert.rejects(db.exec("update players set team_id='t2' where id='gk1'"),/inactive/);
  }finally{await db.close();}
 });
+
+test('MUN-001 v4 rejects stale drafts and legacy bypass, returns fresh version',async()=>{
+ const db=await setup();try{
+  const audit=await readFile(new URL('../supabase/migrations/20261217234927_munqidh_audit_hardening.sql',import.meta.url),'utf8');
+  await db.exec(audit.split('-- MUN-002/003')[0]);
+  await actor(db,3);
+  const invoke=async(payload,version)=> (await db.query('select public.save_player_evaluation_v4_result($1::jsonb,$2) result',[JSON.stringify(payload),version])).rows[0].result;
+  const first=await invoke(form(),null);
+  const second=await invoke({...form(),id:first.id,coachNotes:'updated'},first.version);
+  assert.ok(second.version>first.version);
+  await assert.rejects(invoke({...form(),id:first.id,coachNotes:'stale'},first.version),/STALE_RECORD/);
+  await assert.rejects(save(db,{...form(),id:first.id}),/permission denied/);
+  await actor(db,2);
+  await assert.rejects(invoke({...form(),id:first.id},second.version),/STALE_RECORD|authorized/);
+  await db.exec('reset role');
+  assert.equal((await db.query('select coach_notes from player_evaluations where id=$1',[first.id])).rows[0].coach_notes,'updated');
+ }finally{await db.close();}
+});

@@ -40,6 +40,7 @@ interface SubscriptionRow {
   payment_method: string | null; paid_at: string | null;
 }
 interface AttendanceRow {
+  row_version?: number;
   id: string; player_id: string; session_date: string;
   session_type: string; training_id?: string | null; match_id?: string | null; status: string; notes: string | null;
 }
@@ -61,6 +62,7 @@ interface TournamentRow {
   start_date: string; end_date: string; teams_count: number; logo_emoji: string;
 }
 interface EvaluationRow {
+  row_version?: number;
   template_version?: number; height_cm?: number | null; weight_kg?: number | null;
   nutrition_plan?: string | null; evaluator_name?: string | null; general_rating?: string | null;
   evaluator_signature?: string | null; coach_signature?: string | null; total_score?: number | null;
@@ -137,7 +139,7 @@ export const mapSubscription = (r: SubscriptionRow): Subscription => ({
 });
 
 export const mapAttendance = (r: AttendanceRow): Attendance => ({
-  id: r.id, playerId: r.player_id, sessionDate: r.session_date,
+  version: r.row_version, id: r.id, playerId: r.player_id, sessionDate: r.session_date,
   sessionType: r.session_type as Attendance['sessionType'], trainingId: r.training_id ?? undefined, matchId: r.match_id ?? undefined,
   status: r.status as Attendance['status'], notes: r.notes ?? undefined,
 });
@@ -171,7 +173,7 @@ export const mapEvaluation = (r: EvaluationRow): PlayerEvaluation => {
   const summaryValues = summary ? Object.values(summary) : [];
   const total = r.evaluation_type === 'goalkeeper' ? goalkeeperTotal(r.detailed_scores || {}) : null;
   return ({
-  templateVersion: r.template_version || 1, heightCm: r.height_cm == null ? null : Number(r.height_cm), weightKg: r.weight_kg == null ? null : Number(r.weight_kg),
+  version: r.row_version, templateVersion: r.template_version || 1, heightCm: r.height_cm == null ? null : Number(r.height_cm), weightKg: r.weight_kg == null ? null : Number(r.weight_kg),
   nutritionPlan: r.nutrition_plan || '', evaluatorName: r.evaluator_name || '', generalRating: r.general_rating || '',
   evaluatorSignature: r.evaluator_signature || '', coachSignature: r.coach_signature || '', totalScore: r.total_score == null ? total : Number(r.total_score),
   evaluationType: r.evaluation_type || 'outfield', teamName: r.team_name || '',

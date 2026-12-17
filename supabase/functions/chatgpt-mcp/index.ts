@@ -89,7 +89,7 @@ async function validateUser(authHeader: string) {
 
 function makeServer(authHeader: string) {
   const server = new McpServer(
-    { name: "shooter-academy-admin", version: "1.0.0" },
+    { name: "shooter-academy-admin", version: "1.1.0" },
     {
       instructions:
         "Use read-only summaries freely. For administrative changes, prepare the action first, show the preview to the user, and only execute after explicit confirmation. Never bypass role checks or the operations gateway.",
@@ -124,11 +124,51 @@ function makeServer(authHeader: string) {
     },
   );
 
+
+  const page = { offset: z.number().int().min(0).max(10000).optional(), limit: z.number().int().min(1).max(50).optional() };
+  const identifier = z.string().trim().min(1).max(100).optional();
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+  const status = z.string().trim().min(1).max(30).optional();
+  const read = (operation: string) => async (params: Record<string, unknown>) => {
+    const data = await gatewayCall(authHeader, { mode: "read", readOperation: operation, params });
+    return { structuredContent: data, content: [{ type: "text" as const, text: JSON.stringify(data) }] };
+  };
+  const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  server.registerTool("search_players", {
+    title: "Search players by name or list players",
+    description: "Search Arabic or English player names within current permissions. Omit name to list or count players. Results include player ID, team, status and total; use pagination and never guess IDs.",
+    inputSchema: { ...page, name: identifier, teamId: identifier, status }, annotations,
+  }, read("search_players"));
+  server.registerTool("list_coaches", {
+    title: "List active coaches", description: "List active coaches and their type; total is exact within permissions.",
+    inputSchema: page, annotations,
+  }, read("list_coaches"));
+  server.registerTool("list_teams", {
+    title: "List teams and age categories", description: "List permitted categories and configured weekly training schedules.",
+    inputSchema: page, annotations,
+  }, read("list_teams"));
+  server.registerTool("list_unpaid_subscriptions", {
+    title: "List unpaid subscriptions", description: "Manager or accountant only. List unpaid subscription records, amounts in BHD, player names, categories and periods. Total counts subscriptions, not distinct players.",
+    inputSchema: { ...page, playerId: identifier, teamId: identifier }, annotations,
+  }, read("list_unpaid_subscriptions"));
+  server.registerTool("list_attendance", {
+    title: "List attendance", description: "List permitted recorded attendance entries. Date range is inclusive. Missing records do not mean absence.",
+    inputSchema: { ...page, playerId: identifier, teamId: identifier, from: date, to: date, status }, annotations,
+  }, read("list_attendance"));
+  server.registerTool("list_evaluations", {
+    title: "List player evaluation records", description: "List evaluation record IDs and status within permissions; use to locate draft evaluations.",
+    inputSchema: { ...page, playerId: identifier, teamId: identifier, from: date, to: date, status }, annotations,
+  }, read("list_evaluations"));
+  server.registerTool("list_registration_requests", {
+    title: "List registration requests", description: "Manager only. List application IDs and review status. Defaults to applications requiring action.",
+    inputSchema: { ...page, status }, annotations,
+  }, read("list_registration_requests"));
+
   const prepare = async (operation: string, params: Record<string, unknown>) => {
     const data = await gatewayCall(authHeader, { mode: "prepare", operation, params });
     return {
       structuredContent: data,
-      content: [{ type: "text", text: "Prepared only. No business data was changed. Show this preview and obtain explicit user confirmation before execution.\n" + JSON.stringify(data) }],
+      content: [{ type: "text" as const, text: "Prepared only. No business data was changed. Show this preview and obtain explicit user confirmation before execution.\n" + JSON.stringify(data) }],
     };
   };
 
@@ -291,7 +331,7 @@ Deno.serve((req) => {
     return Response.json({
       status: "ok",
       service: "shooter-academy-admin-mcp",
-      version: "1.0.0",
+      version: "1.1.0",
       authentication: "supabase-oauth",
       mutationFlow: "prepare-confirm-execute",
     }, {
