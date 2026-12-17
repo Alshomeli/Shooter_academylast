@@ -45,8 +45,8 @@ jobs:
           const {chromium,devices}=require(process.env.RUNNER_TEMP+'/qa185/node_modules/playwright');
           const origin='http://127.0.0.1:4173', test='https://isqsnmtfdsmokbzvktkc.supabase.co';
           const team='qa139-t1', session='qa182-e2e-1712-7f21-team';
-          const readRpc=['get_staff_private','get_parent_private','get_player_private','management_alert_summary'];
-          let stage='start',blocked=0,authHeaders;
+          const readRpc=['get_staff_private','get_parent_private','get_player_private','management_alert_summary','telegram_my_connection'];
+          let stage='start',blocked=0,auditSimulated=0,authHeaders;
           async function main(){
             const browser=await chromium.launch();
             const ctx=await browser.newContext({...devices['Galaxy S9+'],locale:'ar-BH',serviceWorkers:'block'});
@@ -56,6 +56,10 @@ jobs:
                 if([origin,test].includes(url.origin)&&['GET','HEAD','OPTIONS'].includes(method))return route.continue();
                 if(url.origin===test&&method==='POST'&&url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return route.continue();
                 if(url.origin===test&&method==='POST'&&readRpc.some(x=>url.pathname==='/rest/v1/rpc/'+x))return route.continue();
+                if(url.origin===test&&method==='POST'&&url.pathname==='/rest/v1/rpc/record_login_audit_log'){
+                  auditSimulated++;
+                  return route.fulfill({status:204,headers:{'access-control-allow-origin':origin}});
+                }
                 if(url.origin===test&&['POST','PATCH','PUT','DELETE'].includes(method)){
                   blocked++;
                   const safePath=url.pathname.split('/').slice(0,5).join('/');
@@ -97,7 +101,7 @@ jobs:
               console.log('PASS evaluation: team, active player, scores form, player locked to selection');
               stage='confirm no application writes attempted';
               assert.equal(blocked,0);
-              console.log('PASS no application writes or AI requests');
+              console.log('PASS no application writes or AI requests; login audit acknowledged only in browser fixture: '+auditSimulated);
             }catch(error){console.error('QA stopped at: '+stage+' ['+(error?.name||'Error')+']');process.exitCode=1;}
             finally{
               if(authHeaders) await fetch(test+'/auth/v1/logout?scope=local',{method:'POST',headers:authHeaders}).catch(()=>{});
