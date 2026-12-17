@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { assertNewAttendance } from '@/lib/attendance-identity';
+import { attendanceCategoryId, attendanceRoster, canSelectAttendanceCategory } from '@/lib/attendance-roster';
 import { academyToday } from '@/lib/report-dates';
 import { errorMessage } from '@/lib/registration';
 import {
@@ -48,7 +49,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       .filter((a) => {
         const player = playerById(a.playerId);
         if (!player) return false;
-        if (teamFilter !== 'all' && player.teamId !== teamFilter) return false;
+        if (teamFilter !== 'all' && attendanceCategoryId(a, player, trainings, matches) !== teamFilter) return false;
         if (typeFilter !== 'all' && a.sessionType !== typeFilter) return false;
         if (dateFilter && a.sessionDate !== dateFilter) return false;
         if (search && !player.name.includes(search)) return false;
@@ -56,7 +57,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       })
       .sort((a, b) => (a.sessionDate < b.sessionDate ? 1 : a.sessionDate > b.sessionDate ? -1 : 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attendance, players, teamFilter, typeFilter, dateFilter, search]);
+  }, [attendance, players, trainings, matches, teamFilter, typeFilter, dateFilter, search]);
 
   const kpis = useMemo(() => {
     const total = attendance.length;
@@ -234,7 +235,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
                       </td>
                       <td className="py-3 px-4">
                         <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          {player ? teamName(player.teamId) : '—'}
+                          {player ? teamName(attendanceCategoryId(a, player, trainings, matches)) : '—'}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -335,17 +336,19 @@ function BatchAttendanceForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const selectableTeams = useMemo(() => teams.filter(team => canSelectAttendanceCategory(team, trainings)), [teams, trainings]);
+  const selectedTeam = selectableTeams.find(team => team.id === teamId);
   const teamPlayers = useMemo(
-    () => players.filter((p) => p.teamId === teamId),
-    [players, teamId],
+    () => attendanceRoster(selectedTeam, players, trainings),
+    [players, selectedTeam, trainings],
   );
 
   const availableSessions = useMemo(() => {
-    if (!teamId) return [];
+    if (!selectedTeam) return [];
     const trainingSessions = trainings.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'training' as const, date: x.sessionDate, label: x.title }));
-    const matchSessions = matches.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
+    const matchSessions = matches.filter((x) => selectedTeam.categoryKind !== 'goalkeeper' && x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
     return [...trainingSessions, ...matchSessions].sort((a, b) => b.date.localeCompare(a.date));
-  }, [teamId, trainings, matches, isAr]);
+  }, [teamId, selectedTeam, trainings, matches, isAr]);
 
   const markedCount = Object.keys(marks).length;
   const presentCount = Object.values(marks).filter((s) => s === 'present').length;
@@ -393,7 +396,7 @@ function BatchAttendanceForm({
         status: marks[p.id],
         notes: notes || undefined,
       }));
-    if (!sessionId || records.length === 0) return;
+    if (!sessionId || !availableSessions.some(session => session.id === sessionId && session.type === sessionType && session.date === sessionDate) || records.length === 0) return;
     if (saving) return; setSaving(true); setSaveError('');
     try { await onSave(records); }
     catch (error) { setSaveError(errorMessage(error, isAr)); }
@@ -414,7 +417,7 @@ function BatchAttendanceForm({
               className={inputCls}
             >
               <option value="">{isAr ? 'اختر الفريق...' : 'Select team...'}</option>
-              {teams.map((tm) => (
+              {selectableTeams.map((tm) => (
                 <option key={tm.id} value={tm.id}>{tm.name}</option>
               ))}
             </select>

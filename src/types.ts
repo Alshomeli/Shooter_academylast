@@ -28,6 +28,7 @@ export interface Team {
   name: string;
   ageGroup: string;
   coachId: string;
+  categoryKind?: 'team' | 'goalkeeper';
   trainingDays: string[];
   trainingTime: string;
   pitchNumber: string;
