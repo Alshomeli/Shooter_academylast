@@ -321,7 +321,7 @@ function BatchAttendanceForm({
   matches: Match[];
   trainings: Training[];
   defaultDate: string;
-  onSave: (records: Omit<Attendance, 'id'>[]) => void;
+  onSave: (records: Omit<Attendance, 'id'>[]) => Promise<void>;
   onClose: () => void;
   lang: Lang;
 }) {
@@ -351,6 +351,19 @@ function BatchAttendanceForm({
   }, [teamId, selectedTeam, trainings, matches, isAr]);
 
   const markedCount = Object.keys(marks).length;
+  const canLeaveDraft = () => !saving && (
+    (markedCount === 0 && notes.length === 0) || window.confirm(isAr
+      ? 'عندك حضور أو ملاحظات غير محفوظة. اختر موافق لتجاهلها، أو إلغاء للرجوع وحفظها.'
+      : 'You have unsaved attendance marks or notes. Choose OK to discard them, or Cancel to go back and save.')
+  );
+  const clearDraft = () => {
+    setMarks({});
+    setNotes('');
+    setSaveError('');
+  };
+  const handleClose = () => {
+    if (canLeaveDraft()) onClose();
+  };
   const presentCount = Object.values(marks).filter((s) => s === 'present').length;
   const absentCount = Object.values(marks).filter((s) => s === 'absent').length;
   const excusedCount = Object.values(marks).filter((s) => s === 'excused').length;
@@ -404,7 +417,7 @@ function BatchAttendanceForm({
   };
 
   return (
-    <Modal open onClose={onClose} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
+    <Modal open onClose={handleClose} closeDisabled={saving} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
       <div className="space-y-5">
         {saveError && <p role="alert" className="text-red-600">{saveError}</p>}
         {/* Step 1: session config */}
@@ -413,7 +426,16 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{t.team}</label>
             <select
               value={teamId}
-              onChange={(e) => { setTeamId(e.target.value); setSessionId(''); setMarks({}); }}
+              disabled={saving}
+              onChange={(e) => {
+                const nextTeamId = e.target.value;
+                if (nextTeamId === teamId || !canLeaveDraft()) return;
+                clearDraft();
+                setTeamId(nextTeamId);
+                setSessionId('');
+                setSessionType('training');
+                setSessionDate(defaultDate);
+              }}
               className={inputCls}
             >
               <option value="">{isAr ? 'اختر الفريق...' : 'Select team...'}</option>
@@ -435,11 +457,15 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{isAr ? 'الجلسة' : 'Session'}</label>
             <select
               value={sessionId}
+              disabled={saving}
               onChange={(e) => {
-                const selected = availableSessions.find((s) => s.id === e.target.value);
-                if (e.target.value !== sessionId) setMarks({});
-                setSessionId(e.target.value);
-                if (selected) { setSessionType(selected.type); setSessionDate(selected.date); }
+                const nextSessionId = e.target.value;
+                if (nextSessionId === sessionId || !canLeaveDraft()) return;
+                const selected = availableSessions.find((s) => s.id === nextSessionId);
+                clearDraft();
+                setSessionId(nextSessionId);
+                setSessionType(selected?.type ?? 'training');
+                setSessionDate(selected?.date ?? defaultDate);
               }}
               className={inputCls}
             >
@@ -572,7 +598,8 @@ function BatchAttendanceForm({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
+              disabled={saving}
               className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
             >
               {t.cancel}
