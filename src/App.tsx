@@ -133,10 +133,29 @@ export default function App() {
   const [currentTab, setCurrentTabState] = useState<ViewId>(() =>
     getInitialTab(window.location.pathname, window.location.search, window.location.hash)
   );
-  const setCurrentTab = useCallback((tab: ViewId) => {
+  type ManagerEntry = 'registration' | 'proofs' | 'new-evaluation' | 'new-match' | 'new-training';
+  type CoachEntry = 'attendance' | 'training' | 'evaluation';
+  const [coachEntry, setCoachEntry] = useState<CoachEntry | null>(null);
+  const [managerEntry, setManagerEntry] = useState<ManagerEntry | null>(null);
+  const setCurrentTab = useCallback((tab: ViewId, entry: ManagerEntry | null = null, coach: CoachEntry | null = null) => {
+    setCoachEntry(coach);
+    setManagerEntry(entry);
     setCurrentTabState(tab);
     window.history.replaceState(window.history.state, '', getTabUrl(tab, window.location.href));
   }, []);
+  const isManagerWorkspace = currentUser?.role === 'manager' && activeRole === 'manager';
+  const openManagerAction = (entry: ManagerEntry) => {
+    if (!isManagerWorkspace) return;
+    const tabs: Record<ManagerEntry, ViewId> = { registration: 'registration-admin', proofs: 'subscriptions', 'new-evaluation': 'evaluations', 'new-match': 'schedules', 'new-training': 'schedules' };
+    setCurrentTab(tabs[entry], entry);
+  };
+  const isCoachWorkspace = currentUser?.role === 'coach' && activeRole === 'coach';
+  const openCoachQuickAction = (action: 'attendance' | 'review-attendance' | 'training' | 'add-evaluation' | 'evaluations') => {
+    if (!isCoachWorkspace) return;
+    if (action === 'training') setCurrentTab('schedules', null, 'training');
+    else if (action === 'add-evaluation' || action === 'evaluations') setCurrentTab('evaluations', null, action === 'add-evaluation' ? 'evaluation' : null);
+    else setCurrentTab('attendance', null, action === 'attendance' ? 'attendance' : null);
+  };
   const entryPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const parentDirectEntry = entryPath === '/parent';
   const coachDirectEntry = entryPath === '/coach';
@@ -559,7 +578,7 @@ export default function App() {
   const renderView = () => {
     switch (safeCurrentTab) {
       case 'dashboard':
-        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} activeRole={activeRole} lang={lang} />;
+        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} onManagerAction={isManagerWorkspace ? openManagerAction : undefined} onCoachQuickAction={isCoachWorkspace ? openCoachQuickAction : undefined} activeRole={activeRole} lang={lang} />;
       case 'approvals':
         return <Approvals teams={data.teams} onRefresh={loadAllData} players={data.players} staff={data.staff} onPlayersChange={savePlayers} onStaffChange={saveStaff} activeRole={activeRole} lang={lang} />;
       case 'players':
@@ -571,15 +590,15 @@ export default function App() {
       case 'staff':
         return <StaffView staff={data.staff} teams={data.teams} players={data.players} onStaffChange={saveStaff} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
       case 'subscriptions':
-        return <Subscriptions onPayment={async (sub, method) => { await db.recordPayment(sub, method); await loadAllData(); }} subscriptions={data.subscriptions} transactions={data.transactions} players={data.players} parents={data.parents} staff={data.staff} settings={data.settings} onSubscriptionsChange={saveSubscriptions} onTransactionsChange={saveTransactions} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
+        return <Subscriptions startAtProofs={currentUser?.role === 'manager' && managerEntry === 'proofs'} onPayment={async (sub, method) => { await db.recordPayment(sub, method); await loadAllData(); }} subscriptions={data.subscriptions} transactions={data.transactions} players={data.players} parents={data.parents} staff={data.staff} settings={data.settings} onSubscriptionsChange={saveSubscriptions} onTransactionsChange={saveTransactions} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
       case 'attendance':
-        return <AttendanceView players={data.players} teams={sessionTeams} matches={data.matches} trainings={data.trainings} attendance={data.attendance} onAttendanceChange={saveAttendance} activeRole={activeRole} lang={lang} />;
+        return <AttendanceView startRecording={isCoachWorkspace && coachEntry === 'attendance'} players={data.players} teams={sessionTeams} matches={data.matches} trainings={data.trainings} attendance={data.attendance} onAttendanceChange={saveAttendance} activeRole={activeRole} lang={lang} />;
       case 'schedules':
-        return <Schedules matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
+        return <Schedules startAddingTraining={isCoachWorkspace && coachEntry === 'training'} evaluations={data.evaluations} startNewTraining={isManagerWorkspace && managerEntry === 'new-training'} startNewMatch={isManagerWorkspace && managerEntry === 'new-match'} matches={data.matches} trainings={data.trainings} teams={sessionTeams} players={data.players} onMatchesChange={saveMatches} onTrainingsChange={saveTrainings} activeRole={activeRole} lang={lang} />;
       case 'tournaments':
         return <Tournaments tournaments={data.tournaments} onTournamentsChange={saveTournaments} activeRole={activeRole} lang={lang} />;
       case 'evaluations':
-        return <Evaluations evaluations={data.evaluations} players={data.players} teams={data.teams} staff={data.staff} activeRole={activeRole} lang={lang} onRefresh={loadAllData} />;
+        return <Evaluations startCoachEvaluation={isCoachWorkspace && coachEntry === 'evaluation'} startNewEvaluation={isManagerWorkspace && managerEntry === 'new-evaluation'} evaluations={data.evaluations} players={data.players} teams={data.teams} staff={data.staff} activeRole={activeRole} lang={lang} onRefresh={loadAllData} />;
       case 'reports':
         return <Reports players={data.players} teams={data.teams} staff={data.staff} matches={data.matches} trainings={data.trainings} transactions={data.transactions} subscriptions={data.subscriptions} attendance={data.attendance} evaluations={data.evaluations} settings={data.settings} activeRole={activeRole} lang={lang} />;
       case 'audit-logs':
@@ -599,9 +618,9 @@ export default function App() {
       case 'staff-registration':
         return currentUser ? <StaffRegistration user={currentUser} lang={lang} onLogout={handleLogout} onApproved={handleStaffApproved} /> : null;
       case 'registration-admin':
-        return <RegistrationAdmin lang={lang} activeRole={activeRole} teams={data.teams} players={data.players} onRefresh={loadAllData} />;
+        return <RegistrationAdmin startAtPending={currentUser?.role === 'manager' && managerEntry === 'registration'} lang={lang} activeRole={activeRole} teams={data.teams} players={data.players} onRefresh={loadAllData} />;
       default:
-        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} activeRole={activeRole} lang={lang} />;
+        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} onManagerAction={isManagerWorkspace ? openManagerAction : undefined} onCoachQuickAction={isCoachWorkspace ? openCoachQuickAction : undefined} activeRole={activeRole} lang={lang} />;
     }
   };
 

@@ -4,11 +4,18 @@ import {
   CalendarDays, Dumbbell, Trophy, Plus, Edit2, Trash2, Clock, MapPin,
   Target, Users, FileText, Play, Flag,
 } from 'lucide-react';
-import type { Match, Training, Team, Player, Lang, Role } from '@/types';
+import type { Match, Training, Team, Player, PlayerEvaluation, Lang, Role } from '@/types';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, SaveButton } from '@/components/ui';
+import { trainingCalendar, bahrainCalendarToday } from '@/lib/training-calendar';
 import { tr, statusLabel } from '@/lib/i18n';
+import { askManagementAI } from '@/lib/ai-assistant';
+import { TRAINING_TOPICS, buildTrainingProposalPrompt, parseTrainingProposal } from '@/lib/training-proposal';
 
 interface SchedulesProps {
+  startAddingTraining?: boolean;
+  evaluations?: PlayerEvaluation[];
+  startNewMatch?: boolean;
+  startNewTraining?: boolean;
   matches: Match[];
   trainings: Training[];
   teams: Team[];
@@ -62,21 +69,23 @@ const RESULT_STYLES: Record<
 
 /* ===================================================================== */
 export function Schedules({
-  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang,
+  matches, trainings, teams, players, onMatchesChange, onTrainingsChange, activeRole, lang, startNewMatch = false, startNewTraining = false, startAddingTraining = false, evaluations = [],
 }: SchedulesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
-  const [tab, setTab] = useState<SubTab>('matches');
+  const [tab, setTab] = useState<SubTab>(((startNewTraining && activeRole === 'manager') || (startAddingTraining && activeRole === 'coach')) ? 'trainings' : 'matches');
 
   const canEdit = activeRole === 'manager' || activeRole === 'coach';
 
   /* match modal / delete state */
-  const [showMatch, setShowMatch] = useState(false);
+  const [showMatch, setShowMatch] = useState(startNewMatch && activeRole === 'manager');
+  const [guidedMatch, setGuidedMatch] = useState(startNewMatch && activeRole === 'manager');
   const [editMatch, setEditMatch] = useState<Match | null>(null);
   const [deleteMatchId, setDeleteMatchId] = useState<string | null>(null);
 
   /* training modal / delete state */
-  const [showTraining, setShowTraining] = useState(false);
+  const [showTraining, setShowTraining] = useState(((startNewTraining && activeRole === 'manager') || (startAddingTraining && activeRole === 'coach')));
+  const [guidedTraining, setGuidedTraining] = useState(((startNewTraining && activeRole === 'manager') || (startAddingTraining && activeRole === 'coach')));
   const [editTraining, setEditTraining] = useState<Training | null>(null);
   const [deleteTrainingId, setDeleteTrainingId] = useState<string | null>(null);
 
@@ -131,7 +140,7 @@ export function Schedules({
       <PageHeader title={t.schedules} subtitle={isAr ? 'جدولة المباريات والتدريبات وإدارة نتائج الفرق' : 'Schedule matches and trainings, manage team results'}>
         {canEdit && tab === 'matches' && (
           <button
-            onClick={() => setShowMatch(true)}
+            onClick={() => { setGuidedMatch(false); setShowMatch(true); }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-bold shadow-sm transition cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -140,7 +149,7 @@ export function Schedules({
         )}
         {canEdit && tab === 'trainings' && (
           <button
-            onClick={() => setShowTraining(true)}
+            onClick={() => { setGuidedTraining(false); setShowTraining(true); }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-bold shadow-sm transition cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -414,6 +423,7 @@ export function Schedules({
                         <div className="flex items-center gap-2 flex-wrap">
                           <CalendarDays className="h-4 w-4 shrink-0 text-brand-500" />
                           <span className="font-semibold">{formatDate(tr.sessionDate, lang)}</span>
+                          {tr.sessionTime && <span dir="ltr">{tr.sessionTime}</span>}
                         </div>
                         <div className="flex items-center gap-2">
                           <Clock className="h-4 w-4 shrink-0 text-brand-500" />
@@ -466,6 +476,7 @@ export function Schedules({
       {(showMatch || editMatch) && (
         <MatchForm
           match={editMatch}
+          guidedNew={guidedMatch && !editMatch && activeRole === 'manager'}
           teams={teams}
           onSave={handleSaveMatch}
           onClose={() => {
@@ -479,6 +490,9 @@ export function Schedules({
       {(showTraining || editTraining) && (
         <TrainingForm
           training={editTraining}
+          trainings={trainings}
+          evaluations={evaluations}
+          guided={guidedTraining && !editTraining && canEdit}
           teams={teams}
           onSave={handleSaveTraining}
           onClose={() => {
@@ -515,12 +529,14 @@ export function Schedules({
 /* ===================================================================== */
 function MatchForm({
   match,
+  guidedNew = false,
   teams,
   onSave,
   onClose,
   lang,
 }: {
   match: Match | null;
+  guidedNew?: boolean;
   teams: Team[];
   onSave: (data: Omit<Match, 'id'>, id?: string) => void;
   onClose: () => void;
@@ -530,7 +546,7 @@ function MatchForm({
   const isAr = lang === 'ar';
   const [form, setForm] = useState({
     version: match?.version,
-    teamId: match?.teamId || teams.find(tm => tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper')?.id || '',
+    teamId: match?.teamId || (!guidedNew ? teams.find(tm => tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper')?.id : '') || '',
     opponent: match?.opponent || '',
     matchDate: match?.matchDate ? toLocalDatetime(match.matchDate) : '',
     location: match?.location || '',
@@ -542,6 +558,7 @@ function MatchForm({
   });
 
   const isScheduled = form.result === 'scheduled';
+  const showMatchDetails = !guidedNew || Boolean(form.teamId);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -584,7 +601,8 @@ function MatchForm({
               className={inputCls}
               required
             >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
+              {guidedNew && <option value="">{isAr ? 'اختر الفئة' : 'Select a category'}</option>}
+              {!guidedNew && teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
               {teams.filter(tm => (tm.status !== 'inactive' && tm.categoryKind !== 'goalkeeper') || tm.id === match?.teamId).map((tm) => (
                 <option key={tm.id} value={tm.id}>
                   {tm.name} — {tm.ageGroup}
@@ -593,6 +611,7 @@ function MatchForm({
             </select>
           </Field>
 
+          {showMatchDetails && <>
           <Field label={t.opponent}>
             <input
               value={form.opponent}
@@ -635,10 +654,11 @@ function MatchForm({
               <option value="draw">{t.draw}</option>
             </select>
           </Field>
+          </>}
         </div>
 
         {/* score fields — hidden when scheduled */}
-        {!isScheduled && (
+        {showMatchDetails && !isScheduled && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
             <Field label={t.academyScore}>
               <input
@@ -673,7 +693,7 @@ function MatchForm({
           </div>
         )}
 
-        <Field label={t.notes}>
+        {showMatchDetails && <Field label={t.notes}>
           <textarea
             value={form.notes}
             onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -681,7 +701,7 @@ function MatchForm({
             rows={3}
             className={`${inputCls} resize-none`}
           />
-        </Field>
+        </Field>}
 
         <div className="flex gap-2 justify-end pt-2">
           <button
@@ -691,7 +711,7 @@ function MatchForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          {showMatchDetails && <SaveButton loading={saving}>{t.save}</SaveButton>}
         </div>
       </form>
     </Modal>
@@ -702,35 +722,81 @@ function MatchForm({
 /* TRAINING FORM                                                         */
 /* ===================================================================== */
 function TrainingForm({
+  guided,
   training,
   teams,
+  trainings,
+  evaluations,
   onSave,
   onClose,
   lang,
 }: {
+  guided: boolean;
   training: Training | null;
   teams: Team[];
+  trainings: Training[];
+  evaluations: PlayerEvaluation[];
   onSave: (data: TrainingForm, id?: string) => void;
   onClose: () => void;
   lang: Lang;
 }) {
   const t = tr(lang);
   const isAr = lang === 'ar';
+  const useSteps = guided && !training;
   const [form, setForm] = useState({
     version: training?.version,
-    teamId: training?.teamId || teams.find(tm => tm.status !== 'inactive')?.id || '',
+    teamId: training?.teamId || (useSteps ? '' : teams.find(tm => tm.status !== 'inactive')?.id || ''),
     title: training?.title || '',
     sessionDate: training?.sessionDate || '',
+    sessionTime: training?.sessionTime?.slice(0, 5) || '',
     durationMinutes: training?.durationMinutes ?? 60,
     objectives: training?.objectives || '',
   });
 
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const chooseTeam = !useSteps || step === 1;
+  const chooseTime = !useSteps || step === 2;
+  const editPlan = !useSteps || step === 3;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const [proposalMode, setProposalMode] = useState<'manual'|'ai'>('manual');
+  const [proposalPending, setProposalPending] = useState(false);
+  const [proposalError, setProposalError] = useState('');
+  const [proposal, setProposal] = useState<(ReturnType<typeof parseTrainingProposal> & {context:string;local:boolean}) | null>(null);
+  const selectedTeam = teams.find(team => team.id === form.teamId);
+  const proposalContext = JSON.stringify([form.teamId,form.sessionDate,form.sessionTime,form.durationMinutes,lang]);
+  const activeProposal = proposal?.context === proposalContext ? proposal : null;
+  const proposalDurationValid = Number.isInteger(form.durationMinutes) && form.durationMinutes >= 30 && form.durationMinutes <= 120;
+  const requestProposal = async () => {
+    if (!selectedTeam || !form.sessionDate || !proposalDurationValid || proposalPending || saving) return;
+    setProposalPending(true); setProposal(null); setProposalError('');
+    try {
+      const prompt=buildTrainingProposalPrompt({teamId:selectedTeam.id,ageGroup:selectedTeam.ageGroup,date:form.sessionDate,duration:form.durationMinutes,sessions:trainings,evaluations,ar:isAr});
+      const result=await askManagementAI('training',prompt,lang,{research:false});
+      const parsed=parseTrainingProposal(result.reply);
+      if (!parsed.body) throw new Error('Empty proposal');
+      setProposal({...parsed,context:proposalContext,local:result.provider==='local'});
+    } catch {
+      setProposalError(isAr?'تعذر إنشاء الاقتراح. يمكنك المتابعة يدويًا أو المحاولة مجددًا.':'Unable to generate a proposal. Continue manually or retry.');
+    } finally { setProposalPending(false); }
+  };
+  const useProposal = () => {
+    if (!activeProposal) return;
+    const topic=TRAINING_TOPICS.find(item=>item.id===activeProposal.topicId);
+    setForm(prev=>({...prev,title:prev.title.trim() || (topic?(isAr?topic.ar:topic.en):prev.title),objectives:activeProposal.body}));
+    setProposalMode('manual');
+    setProposal(null);
+  };
+  const otherSessions = trainings.filter(item => item.teamId === form.teamId && item.id !== training?.id);
+  const dates = trainingCalendar(bahrainCalendarToday(), selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate));
+  const selectedDate = form.sessionDate ? trainingCalendar(form.sessionDate, selectedTeam?.trainingDays ?? [], otherSessions.map(item => item.sessionDate), 1)[0] : undefined;
+  const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(form.sessionTime);
+  const validSchedule = !!selectedDate && (!useSteps ? (!form.sessionTime || validTime) : validTime) && Number.isInteger(form.durationMinutes) && form.durationMinutes > 0;
+  const duplicate = otherSessions.some(item => item.sessionDate === form.sessionDate && (item.sessionTime?.slice(0, 5) || '') === form.sessionTime && item.title.trim().toLowerCase() === form.title.trim().toLowerCase() && item.durationMinutes === Number(form.durationMinutes));
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.teamId || !form.title || !form.sessionDate) return;
+    if (!editPlan || !selectedTeam || !form.title.trim() || !validSchedule || duplicate) return;
     if (saving) return;
     setSaving(true); setSaveError('');
     try {
@@ -738,15 +804,23 @@ function TrainingForm({
       {
         version: training?.version,
         teamId: form.teamId,
-        title: form.title,
+        title: form.title.trim(),
         sessionDate: form.sessionDate,
+        sessionTime: form.sessionTime || (training?.sessionTime ? '' : undefined),
         durationMinutes: Number(form.durationMinutes),
         objectives: form.objectives,
       },
       training?.id,
     );
 
-    } catch { setSaveError(lang === 'ar' ? 'تعذر حفظ التغيير. راجع الرسالة وحاول مجددًا.' : 'Could not save this change. Review the error and retry.'); }
+    } catch (error) {
+      const info = error as { code?: string; message?: string };
+      if (info?.code === '23505' && info.message?.includes('trainings_identical_session_uidx')) {
+        setSaveError(isAr ? 'هالحصة مسجّلة من قبل لنفس الفئة والموعد.' : 'This training is already scheduled for the same team and time.');
+      } else {
+        setSaveError(isAr ? 'تعذر حفظ التغيير. راجع الرسالة وحاول مجددًا.' : 'Could not save this change. Review the error and retry.');
+      }
+    }
     finally { setSaving(false); }
   };
 
@@ -754,57 +828,95 @@ function TrainingForm({
     <Modal open onClose={onClose} title={training ? (isAr ? 'تعديل بيانات التدريب' : 'Edit Training') : (isAr ? 'إضافة تدريب جديد' : 'Add New Training')} size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label={t.team}>
-            <select
-              value={form.teamId}
-              onChange={(e) => setForm({ ...form, teamId: e.target.value })}
-              className={inputCls}
-              required
-            >
-              {teams.length === 0 && <option value="">{isAr ? 'لا توجد فرق' : 'No teams'}</option>}
-              {teams.filter(tm => tm.status !== 'inactive' || tm.id === training?.teamId).map((tm) => (
-                <option key={tm.id} value={tm.id}>
-                  {tm.name} — {tm.ageGroup}
-                </option>
-              ))}
+        {useSteps && <p role="status" className="rounded-lg bg-brand-50 p-3 text-sm font-bold dark:bg-brand-950/20">
+          {isAr ? `الخطوة ${step} من ٣: ${step === 1 ? 'الفئة' : step === 2 ? 'التاريخ والساعة' : 'العنوان والأهداف'}` : `Step ${step} of 3: ${step === 1 ? 'Team' : step === 2 ? 'Date and time' : 'Title and objectives'}`}
+        </p>}
+        {useSteps && !chooseTeam && <p className="text-sm font-semibold">{selectedTeam?.name}{editPlan && <span dir="ltr"> · {form.sessionDate} {form.sessionTime}</span>}</p>}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {chooseTeam && <Field label={t.team}>
+            <select aria-label={t.team} value={form.teamId} onChange={e => {
+              setForm(prev => ({ ...prev, teamId: e.target.value }));
+              setProposal(null); setProposalError('');
+            }} className={inputCls} required>
+              <option value="">{isAr ? 'اختر الفئة…' : 'Choose a team…'}</option>
+              {teams.filter(tm => tm.status !== 'inactive' || tm.id === training?.teamId).map(tm => <option key={tm.id} value={tm.id}>{tm.name} — {tm.ageGroup}</option>)}
             </select>
-          </Field>
-
-          <Field label={t.title}>
-            <input
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder={isAr ? 'مثال: تدريب التمرير والاستلام' : 'e.g. Passing and receiving drill'}
-              className={inputCls}
-              required
-            />
-          </Field>
-
-          <Field label={t.sessionDate}>
-            <input
-              type="date"
-              value={form.sessionDate}
-              onChange={(e) => setForm({ ...form, sessionDate: e.target.value })}
-              className={inputCls}
-              dir="ltr"
-              required
-            />
-          </Field>
-
-          <Field label={isAr ? 'المدة (دقائق)' : 'Duration (min)'}>
-            <input
-              type="number"
-              min={1}
-              value={form.durationMinutes}
-              onChange={(e) => setForm({ ...form, durationMinutes: Number(e.target.value) })}
-              className={inputCls}
-              dir="ltr"
-              required
-            />
-          </Field>
+          </Field>}
+          {chooseTime && <>
+            <Field label={t.sessionDate}>
+              <input aria-label={t.sessionDate} type="date" value={form.sessionDate}
+                onChange={e => setForm(prev => ({ ...prev, sessionDate: e.target.value }))} className={inputCls} dir="ltr" required />
+            </Field>
+            {guided && <Field label={isAr ? 'وقت الحصة (بتوقيت البحرين)' : 'Session time (Bahrain time)'}>
+              <input aria-label={isAr ? 'وقت الحصة' : 'Session time'} type="time" value={form.sessionTime}
+                onChange={e => setForm(prev => ({ ...prev, sessionTime: e.target.value }))} className={inputCls} dir="ltr" required={useSteps} />
+            </Field>}
+            <Field label={isAr ? 'المدة (دقائق)' : 'Duration (min)'}>
+              <input aria-label={isAr ? 'مدة الحصة' : 'Session duration'} type="number" min={1} value={form.durationMinutes}
+                onChange={e => setForm(prev => ({ ...prev, durationMinutes: Number(e.target.value) }))} className={inputCls} dir="ltr" required />
+            </Field>
+          </>}
+          {editPlan && <Field label={t.title}>
+            <input aria-label={t.title} value={form.title} onChange={e => setForm(prev => ({ ...prev, title: e.target.value }))}
+              placeholder={isAr ? 'مثال: تدريب التمرير والاستلام' : 'e.g. Passing and receiving drill'} className={inputCls} required />
+          </Field>}
         </div>
 
+        {!training && chooseTime && selectedTeam && (
+          <section aria-label={isAr ? 'تقويم التدريب السريع' : 'Quick training calendar'} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-bold text-sm">{isAr ? 'اختر يوم التدريب' : 'Choose a training day'}</h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{isAr ? '★ يوم معتمد · ✓ توجد حصة' : '★ Scheduled day · ✓ Existing session'}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {dates.map(day => (
+                <button key={day.date} type="button" disabled={saving} aria-pressed={form.sessionDate === day.date}
+                  aria-label={`${isAr ? day.ar : day.en} ${day.date}${day.scheduled ? (isAr ? '، يوم تدريب معتمد' : ', scheduled day') : ''}${day.recorded ? (isAr ? '، حصص مسجلة: ' : ', existing sessions: ') + day.recorded : ''}`}
+                  onClick={() => setForm(prev => ({...prev, sessionDate: day.date}))}
+                  className={`min-h-12 rounded-lg border p-2 text-xs font-bold text-start ${form.sessionDate === day.date ? 'bg-brand-600 border-brand-600 text-white' : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800'}`}>
+                  <span>{day.scheduled ? '★ ' : ''}{isAr ? day.ar : day.en}</span>
+                  <span className="block font-normal" dir="ltr">{day.date.slice(5)}</span>
+                  {day.recorded > 0 && <span className="block">{isAr ? '✓ مسجلة: ' : '✓ Recorded: '}{day.recorded}</span>}
+                </button>
+              ))}
+            </div>
+            {selectedTeam.trainingTime && <p className="text-sm"><strong>{isAr ? 'الموعد المعتاد: ' : 'Usual team time: '}</strong>{selectedTeam.trainingTime}</p>}
+            {selectedDate && selectedTeam.trainingDays.length > 0 && !selectedDate.scheduled && <p className="text-xs text-amber-700 dark:text-amber-400" role="status">{isAr ? 'هذا اليوم خارج جدول الفريق المعتاد. يمكنك متابعة إضافة حصة استثنائية.' : 'This date is outside the usual team schedule. You may add an exceptional session.'}</p>}
+            {selectedDate && selectedDate.recorded > 0 && <p className="text-xs text-amber-700 dark:text-amber-400" role="status">{isAr ? 'توجد حصص في هذا اليوم؛ راجعها قبل إضافة حصة أخرى.' : 'Sessions already exist on this day; review them before adding another.'}</p>}
+            <div>
+              <p className="text-xs font-bold mb-1">{isAr ? 'مدة سريعة (بالدقائق)' : 'Quick duration (minutes)'}</p>
+              <div className="flex flex-wrap gap-2">{[45,60,75,90].map(minutes => (
+                <button key={minutes} type="button" aria-pressed={form.durationMinutes === minutes} disabled={saving} onClick={() => setForm(prev => ({...prev, durationMinutes:minutes}))} className={`px-3 py-2 rounded-lg border text-sm ${form.durationMinutes === minutes ? 'bg-brand-600 text-white border-brand-600' : 'border-slate-200 dark:border-slate-700'}`}>{minutes}</button>
+              ))}</div>
+            </div>
+          </section>
+        )}
+        {editPlan && <>
+        {duplicate && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{isAr ? 'توجد حصة مطابقة للفئة والتاريخ والعنوان والمدة. راجع سجل الحصص.' : 'An identical team, date, title and duration is already recorded. Review your sessions.'}</p>}
+        <section aria-label={isAr ? 'طريقة إعداد التدريب' : 'Training planning method'} className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" aria-pressed={proposalMode==='manual'} onClick={()=>setProposalMode('manual')} className={`flex-1 rounded-lg border px-3 py-2 font-bold text-sm ${proposalMode==='manual'?'bg-brand-600 border-brand-600 text-white':'border-slate-300 dark:border-slate-600'}`}>{isAr?'إعداد يدوي':'Manual plan'}</button>
+            <button type="button" aria-pressed={proposalMode==='ai'} onClick={()=>setProposalMode('ai')} className={`flex-1 rounded-lg border px-3 py-2 font-bold text-sm ${proposalMode==='ai'?'bg-brand-600 border-brand-600 text-white':'border-slate-300 dark:border-slate-600'}`}>{isAr?'اقتراح بالذكاء الاصطناعي':'AI suggestion'}</button>
+          </div>
+          {proposalMode==='manual' ? (
+            <div className="flex flex-wrap gap-2">
+              {TRAINING_TOPICS.map(topic=><button key={topic.id} type="button" disabled={saving} onClick={()=>setForm(prev=>({...prev,title:isAr?topic.ar:topic.en}))} aria-pressed={form.title===(isAr?topic.ar:topic.en)} className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-bold">{isAr?topic.ar:topic.en}</button>)}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-600 dark:text-slate-300">{isAr?'اقترح نوع الحصة وخطة مناسبة للفئة والمدة، مع مراعاة تنويع المواضيع والتقييمات المنشورة المجمّعة. الاقتراح لا يحفظ أي بيانات.':'Suggest a topic and plan for the team and duration, considering topic variety and aggregated published evaluations. No record is saved by requesting a suggestion.'}</p>
+              <button type="button" disabled={!selectedTeam || !form.sessionDate || !proposalDurationValid || saving || proposalPending} onClick={()=>void requestProposal()} className="w-full rounded-lg bg-brand-600 disabled:opacity-50 text-white font-bold px-3 py-2 text-sm">{proposalPending?(isAr?'جاري إعداد المقترح…':'Preparing proposal…'):(isAr?'اقترح لي حصة':'Suggest a session')}</button>
+              {(!form.sessionDate || !proposalDurationValid) && <p className="text-xs text-slate-500">{isAr?'اختر تاريخًا ومدة من 30 إلى 120 دقيقة للاقتراح الذكي.':'Choose a date and duration from 30 to 120 minutes for an AI suggestion.'}</p>}
+              {proposalError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{proposalError}</p>}
+              {activeProposal && <div className="space-y-2 rounded-lg bg-slate-50 dark:bg-slate-800 p-3">
+                <p className="text-sm font-bold">{activeProposal.local?(isAr?'مقترح عام بديل — خدمة الذكاء غير متاحة':'General fallback proposal — AI unavailable'):(isAr?'مقترح للمراجعة قبل الاعتماد':'Proposal for review before approval')}</p>
+                {activeProposal.topicId && <p className="font-bold text-sm">{TRAINING_TOPICS.find(t=>t.id===activeProposal.topicId)?.[isAr?'ar':'en']}</p>}
+                <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{activeProposal.body}</p>
+                <button type="button" disabled={saving} onClick={useProposal} className="rounded-lg bg-brand-600 text-white px-3 py-2 text-sm font-bold">{isAr?'استخدام المقترح في النموذج (بدلاً من الأهداف الحالية)':'Use proposal in form (replace current objectives)'}</button>
+              </div>}
+            </div>
+          )}
+        </section>
         <Field label={t.objectives}>
           <textarea
             value={form.objectives}
@@ -814,8 +926,9 @@ function TrainingForm({
             className={`${inputCls} resize-none`}
           />
         </Field>
+        </>}
 
-        <div className="flex gap-2 justify-end pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={onClose}
@@ -823,7 +936,15 @@ function TrainingForm({
           >
             {t.cancel}
           </button>
-          <SaveButton loading={saving}>{t.save}</SaveButton>
+          {useSteps && step > 1 && <button type="button" disabled={saving || proposalPending}
+            onClick={() => setStep(step === 3 ? 2 : 1)} className="min-h-[44px] rounded-lg border px-4 text-sm font-bold dark:border-slate-700">
+            {isAr ? 'رجوع' : 'Back'}
+          </button>}
+          {!editPlan ? <button type="button" disabled={step === 1 ? !selectedTeam : !validSchedule}
+            onClick={() => setStep(step === 1 ? 2 : 3)}
+            className="min-h-[44px] rounded-lg bg-brand-600 px-4 text-sm font-bold text-white disabled:opacity-50">
+            {isAr ? 'التالي' : 'Next'}
+          </button> : <SaveButton loading={saving} disabled={duplicate || !selectedTeam || !validSchedule}>{t.save}</SaveButton>}
         </div>
       </form>
     </Modal>

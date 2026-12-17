@@ -1,23 +1,42 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Save, Send, ChevronLeft } from 'lucide-react';
 import type { Lang, Player, Team } from '@/types';
-import { isGoalkeeper } from '@/lib/goalkeepers';
+import { categoryPlayers, isGoalkeeper } from '@/lib/goalkeepers';
 import { evaluationCriteria, SCORE_GROUPS, templateSummary, goalkeeperTotal, emptyEvaluation, type EvaluationDraft } from '@/lib/evaluation-template';
 import { FormField, inputCls } from '@/components/ui';
 
 interface Props {
   form: EvaluationDraft; setForm: Dispatch<SetStateAction<EvaluationDraft>>;
   players: Player[]; teams: Team[]; lang: Lang; saving: boolean; error: string; canChooseKind: boolean;
+  guidedNew?: boolean;
   onSave: (publish: boolean) => Promise<void>; onClose: () => void;
 }
-export function PdfEvaluationForm({ form, setForm, players, teams, lang, saving, error, canChooseKind, onSave, onClose }: Props) {
+export function PdfEvaluationForm({ form, setForm, players, teams, lang, saving, error, canChooseKind, guidedNew = false, onSave, onClose }: Props) {
   const ar = lang === 'ar';
   const text = (a: string, e: string) => ar ? a : e;
   const [confirmPublish, setConfirmPublish] = useState(false);
   const player = players.find(p => p.id === form.playerId);
   const kind = form.evaluationType || 'outfield';
   const keeper = kind === 'goalkeeper';
-  const eligiblePlayers = keeper ? players.filter(p => isGoalkeeper(p.position)) : players;
+  const [selectedTeamId, setSelectedTeamId] = useState('');
+  const selectedTeam = teams.find(team => team.id === selectedTeamId);
+  const scopedPlayers = guidedNew && !form.id
+    ? selectedTeam ? categoryPlayers(selectedTeam, players) : selectedTeamId === 'unassigned' ? players.filter(p => !teams.some(team => team.id === p.teamId)) : []
+    : players;
+  const eligiblePlayers = keeper ? scopedPlayers.filter(p => isGoalkeeper(p.position)) : scopedPlayers;
+  const showPlayer = !guidedNew || Boolean(selectedTeamId) || Boolean(form.id);
+  const showDetails = !guidedNew || Boolean(form.playerId);
+
+  function selectCategory(nextTeamId: string) {
+    setSelectedTeamId(nextTeamId);
+    setConfirmPublish(false);
+    const nextTeam = teams.find(team => team.id === nextTeamId);
+    setForm(prev => ({
+      ...emptyEvaluation(prev.evaluationDate),
+      periodType: prev.periodType,
+      evaluationType: nextTeam?.categoryKind === 'goalkeeper' ? 'goalkeeper' : prev.evaluationType,
+    }));
+  }
   const criteria = evaluationCriteria(kind);
   const detailGroups = keeper ? SCORE_GROUPS.map(g => ({ ...g, groups: [g.key] })) : [
     ...SCORE_GROUPS.slice(0,3).map(g => ({ ...g, groups: [g.key] })),
@@ -41,7 +60,14 @@ export function PdfEvaluationForm({ form, setForm, players, teams, lang, saving,
     </header>
     <form onSubmit={e => { e.preventDefault(); void onSave(false); }} className="space-y-5">
       {error && <p role="alert" className="rounded-xl bg-red-50 dark:bg-red-950/30 p-3 text-red-700 dark:text-red-300">{error}</p>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {guidedNew && !form.id && <FormField label={text('الفئة أولاً', 'Choose category first')}>
+        <select aria-label={text('الفئة أولاً', 'Choose category first')} value={selectedTeamId} disabled={saving} onChange={e => selectCategory(e.target.value)} className={inputCls}>
+          <option value="">{text('اختر الفئة', 'Select category')}</option>
+          {teams.map(team => <option key={team.id} value={team.id}>{team.name} — {team.ageGroup}</option>)}
+          {players.some(p => !teams.some(team => team.id === p.teamId)) && <option value="unassigned">{text('بلا فئة', 'Unassigned')}</option>}
+        </select>
+      </FormField>}
+      {showPlayer && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <FormField label={text('نوع التقييم حسب المدرب', 'Evaluation by coach type')}>
           {canChooseKind && !form.id ? <select value={kind} disabled={saving} onChange={e => { setConfirmPublish(false); setForm({ ...emptyEvaluation(form.evaluationDate), periodType: form.periodType, evaluationType: e.target.value as 'outfield' | 'goalkeeper' }); }} className={inputCls}>
             <option value="outfield">{text('مدرب اللاعبين — تقييم اللاعب', 'Team coach — Player evaluation')}</option>
@@ -55,12 +81,15 @@ export function PdfEvaluationForm({ form, setForm, players, teams, lang, saving,
             {form.id && !eligiblePlayers.some(p => p.id === form.playerId) && <option value={form.playerId}>{player?.name || form.playerId}</option>}
           </select>
         </FormField>
+        {showDetails && <>
         <FormField label={text('تاريخ التقييم *', 'Evaluation date *')}><input required type="date" value={form.evaluationDate} onChange={e => patch('evaluationDate', e.target.value)} className={inputCls}/></FormField>
         <FormField label={text('الفريق / الفئة العمرية', 'Team / age category')}><input readOnly aria-readonly="true" value={category} className={inputCls} placeholder={text('تحدد تلقائيًا عند اختيار اللاعب', 'Set automatically from the player')}/></FormField>
         <FormField label={text('فترة التقييم *', 'Evaluation period *')}><select value={form.periodType} onChange={e => patch('periodType', e.target.value)} className={inputCls}><option value="monthly">{text('شهري', 'Monthly')}</option><option value="quarterly">{text('ربع سنوي', 'Quarterly')}</option><option value="custom">{text('مخصص', 'Custom')}</option></select></FormField>
         <FormField label={text('وزن اللاعب (كجم)', 'Player weight (kg)')}><input type="number" min="1" max="300" step="0.1" value={form.weightKg ?? ''} onChange={e => patch('weightKg', e.target.value === '' ? null : Number(e.target.value))} className={inputCls}/></FormField>
         <FormField label={text('طول اللاعب (سم)', 'Player height (cm)')}><input type="number" min="30" max="250" step="0.1" value={form.heightCm ?? ''} onChange={e => patch('heightCm', e.target.value === '' ? null : Number(e.target.value))} className={inputCls}/></FormField>
-      </div>
+        </>}
+      </div>}
+      {showDetails && <>
       <section className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
         <h3 className="font-black">{text('ملخص الدرجات', 'Score summary')}</h3><p className="text-xs text-slate-500">{text('متوسط درجات معايير كل مجال — يحسب تلقائيًا', 'Average criterion scores in each domain — calculated automatically')}</p>
         {SCORE_GROUPS.map(group => <div key={group.key} className="flex items-center gap-3"><span className="w-36 text-sm font-bold">{ar ? group.ar : group.en}</span><progress aria-label={ar ? group.ar : group.en} max={5} value={summary[group.key] ?? 0} className="flex-1 min-w-0 accent-brand-600"/><output className="text-sm font-black w-20" aria-live="polite">{summary[group.key] == null ? '—' : Number(summary[group.key]!.toFixed(2))}/5</output></div>)}
@@ -84,6 +113,7 @@ export function PdfEvaluationForm({ form, setForm, players, teams, lang, saving,
       {!canPublish && form.playerId && <p className="text-sm text-amber-700 dark:text-amber-300">{keeper ? text('للنشر: يلزم ربط اللاعب بفئة وتعبئة المعايير العشرة.', 'To publish, the player needs a category and all ten criteria must be rated.') : text('للنشر: يلزم ربط اللاعب بفئة وتقييم معيار واحد على الأقل في كل مجال.', 'To publish, the player needs a category and at least one rated criterion in each domain.')}</p>}
       <div className="flex flex-wrap gap-3"><button type="submit" disabled={saving || !form.playerId} className="rounded-xl bg-slate-200 dark:bg-slate-700 px-4 py-3 font-bold flex gap-2 disabled:opacity-50"><Save size={18}/>{text('حفظ كمسودة', 'Save draft')}</button><button type="button" disabled={saving || !canPublish} onClick={() => setConfirmPublish(true)} className="rounded-xl bg-brand-600 text-white px-4 py-3 font-bold flex gap-2 disabled:opacity-50"><Send size={18}/>{text('نشر التقييم', 'Publish evaluation')}</button></div>
       {confirmPublish && <div role="alert" className="rounded-xl border border-amber-300 p-4 space-y-3"><p>{text('بعد النشر يظهر التقييم لولي الأمر ولا يمكن تعديله. هل تريد النشر؟', 'Publishing shares the review with the parent and prevents edits. Publish?')}</p><div className="flex gap-3"><button disabled={saving} type="button" onClick={() => void onSave(true)} className="rounded-lg bg-brand-600 text-white px-4 py-2">{text('تأكيد النشر', 'Confirm publish')}</button><button disabled={saving} type="button" onClick={() => setConfirmPublish(false)}>{text('رجوع', 'Back')}</button></div></div>}
+      </>}
     </form>
   </section>;
 }
