@@ -1,6 +1,6 @@
-import { categoryPlayers } from '@/lib/goalkeepers';
 import { useState, useMemo } from 'react';
 import { assertNewAttendance } from '@/lib/attendance-identity';
+import { attendanceCategoryId, attendanceRoster, canSelectAttendanceCategory } from '@/lib/attendance-roster';
 import { academyToday } from '@/lib/report-dates';
 import { errorMessage } from '@/lib/registration';
 import {
@@ -16,6 +16,7 @@ interface AttendanceProps {
   attendance: Attendance[];
   matches: Match[];
   trainings: Training[];
+  startRecording?: boolean;
   onAttendanceChange: (a: Attendance[]) => Promise<void>;
   activeRole: Role;
   lang: Lang;
@@ -27,14 +28,14 @@ type SessionType = 'training' | 'match';
 const inputCls =
   'w-full bg-slate-50 dark:bg-slate-800 text-sm py-2.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500/50 text-slate-800 dark:text-white';
 
-export function AttendanceView({ players, teams, attendance, matches, trainings, onAttendanceChange, activeRole, lang }: AttendanceProps) {
+export function AttendanceView({ players, teams, attendance, matches, trainings, onAttendanceChange, activeRole, lang, startRecording }: AttendanceProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [search, setSearch] = useState('');
   const [teamFilter, setTeamFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
+  const [showAdd, setShowAdd] = useState(() => activeRole === 'coach' && Boolean(startRecording));
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const canEdit = activeRole === 'manager' || activeRole === 'coach' || activeRole === 'receptionist';
@@ -49,8 +50,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       .filter((a) => {
         const player = playerById(a.playerId);
         if (!player) return false;
-        const sessionTeamId = a.trainingId ? trainings.find(t => t.id === a.trainingId)?.teamId : a.matchId ? matches.find(m => m.id === a.matchId)?.teamId : player.teamId;
-        if (teamFilter !== 'all' && sessionTeamId !== teamFilter) return false;
+        if (teamFilter !== 'all' && attendanceCategoryId(a, player, trainings, matches) !== teamFilter) return false;
         if (typeFilter !== 'all' && a.sessionType !== typeFilter) return false;
         if (dateFilter && a.sessionDate !== dateFilter) return false;
         if (search && !player.name.includes(search)) return false;
@@ -236,7 +236,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
                       </td>
                       <td className="py-3 px-4">
                         <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                          {teamName(a.trainingId ? trainings.find(t => t.id === a.trainingId)?.teamId || '' : a.matchId ? matches.find(m => m.id === a.matchId)?.teamId || '' : player?.teamId || '')}
+                          {player ? teamName(attendanceCategoryId(a, player, trainings, matches)) : '—'}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -281,6 +281,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
       {/* Batch add modal */}
       {showAdd && (
         <BatchAttendanceForm
+          guided={activeRole === 'coach'}
           players={players}
           teams={teams}
           matches={matches}
@@ -308,6 +309,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
 /* ----------------------------- Batch entry form ----------------------------- */
 
 function BatchAttendanceForm({
+  guided,
   players,
   teams,
   matches,
@@ -317,12 +319,13 @@ function BatchAttendanceForm({
   onClose,
   lang,
 }: {
+  guided: boolean;
   players: Player[];
   teams: Team[];
   matches: Match[];
   trainings: Training[];
   defaultDate: string;
-  onSave: (records: Omit<Attendance, 'id'>[]) => void;
+  onSave: (records: Omit<Attendance, 'id'>[]) => Promise<void>;
   onClose: () => void;
   lang: Lang;
 }) {
@@ -337,19 +340,34 @@ function BatchAttendanceForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const selectableTeams = useMemo(() => teams.filter(team => team.status !== 'inactive' && canSelectAttendanceCategory(team, trainings)), [teams, trainings]);
+  const selectedTeam = selectableTeams.find(team => team.id === teamId);
   const teamPlayers = useMemo(
-    () => { const team = teams.find(t => t.id === teamId); return team ? categoryPlayers(team, players) : []; },
-    [players, teamId, teams],
+    () => attendanceRoster(selectedTeam, players, trainings),
+    [players, selectedTeam, trainings],
   );
 
   const availableSessions = useMemo(() => {
-    if (!teamId) return [];
+    if (!selectedTeam) return [];
     const trainingSessions = trainings.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'training' as const, date: x.sessionDate, label: x.title }));
-    const matchSessions = matches.filter((x) => x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
+    const matchSessions = matches.filter((x) => selectedTeam.categoryKind !== 'goalkeeper' && x.teamId === teamId).map((x) => ({ id: x.id, type: 'match' as const, date: x.matchDate, label: isAr ? `مباراة ضد ${x.opponent}` : `Match vs ${x.opponent}` }));
     return [...trainingSessions, ...matchSessions].sort((a, b) => b.date.localeCompare(a.date));
-  }, [teamId, trainings, matches, isAr]);
+  }, [teamId, selectedTeam, trainings, matches, isAr]);
 
   const markedCount = Object.keys(marks).length;
+  const canLeaveDraft = () => !saving && (
+    (markedCount === 0 && notes.length === 0) || window.confirm(isAr
+      ? 'عندك حضور أو ملاحظات غير محفوظة. اختر موافق لتجاهلها، أو إلغاء للرجوع وحفظها.'
+      : 'You have unsaved attendance marks or notes. Choose OK to discard them, or Cancel to go back and save.')
+  );
+  const clearDraft = () => {
+    setMarks({});
+    setNotes('');
+    setSaveError('');
+  };
+  const handleClose = () => {
+    if (canLeaveDraft()) onClose();
+  };
   const presentCount = Object.values(marks).filter((s) => s === 'present').length;
   const absentCount = Object.values(marks).filter((s) => s === 'absent').length;
   const excusedCount = Object.values(marks).filter((s) => s === 'excused').length;
@@ -375,6 +393,14 @@ function BatchAttendanceForm({
     });
   };
 
+  const markRemainingPresent = () => {
+    setMarks(prev => {
+      const next = {...prev};
+      teamPlayers.forEach(player => { if (!next[player.id]) next[player.id] = 'present'; });
+      return next;
+    });
+  };
+
   const handleSave = async () => {
     const records: Omit<Attendance, 'id'>[] = teamPlayers
       .filter((p) => marks[p.id])
@@ -387,7 +413,7 @@ function BatchAttendanceForm({
         status: marks[p.id],
         notes: notes || undefined,
       }));
-    if (!sessionId || records.length === 0) return;
+    if (!sessionId || !availableSessions.some(session => session.id === sessionId && session.type === sessionType && session.date === sessionDate) || records.length === 0) return;
     if (saving) return; setSaving(true); setSaveError('');
     try { await onSave(records); }
     catch (error) { setSaveError(errorMessage(error, isAr)); }
@@ -395,7 +421,7 @@ function BatchAttendanceForm({
   };
 
   return (
-    <Modal open onClose={onClose} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
+    <Modal open onClose={handleClose} closeDisabled={saving} title={isAr ? 'تسجيل حضور جديد' : 'Record New Attendance'} size="xl">
       <div className="space-y-5">
         {saveError && <p role="alert" className="text-red-600">{saveError}</p>}
         {/* Step 1: session config */}
@@ -404,11 +430,20 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{t.team}</label>
             <select
               value={teamId}
-              onChange={(e) => { setTeamId(e.target.value); setSessionId(''); setMarks({}); }}
+              disabled={saving}
+              onChange={(e) => {
+                const nextTeamId = e.target.value;
+                if (nextTeamId === teamId || !canLeaveDraft()) return;
+                clearDraft();
+                setTeamId(nextTeamId);
+                setSessionId('');
+                setSessionType('training');
+                setSessionDate(defaultDate);
+              }}
               className={inputCls}
             >
               <option value="">{isAr ? 'اختر الفريق...' : 'Select team...'}</option>
-              {teams.filter(tm => tm.status !== 'inactive').map((tm) => (
+              {selectableTeams.map((tm) => (
                 <option key={tm.id} value={tm.id}>{tm.name}</option>
               ))}
             </select>
@@ -426,10 +461,15 @@ function BatchAttendanceForm({
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{isAr ? 'الجلسة' : 'Session'}</label>
             <select
               value={sessionId}
+              disabled={saving}
               onChange={(e) => {
-                const selected = availableSessions.find((s) => s.id === e.target.value);
-                setSessionId(e.target.value);
-                if (selected) { setSessionType(selected.type); setSessionDate(selected.date); }
+                const nextSessionId = e.target.value;
+                if (nextSessionId === sessionId || !canLeaveDraft()) return;
+                const selected = availableSessions.find((s) => s.id === nextSessionId);
+                clearDraft();
+                setSessionId(nextSessionId);
+                setSessionType(selected?.type ?? 'training');
+                setSessionDate(selected?.date ?? defaultDate);
               }}
               className={inputCls}
             >
@@ -447,6 +487,8 @@ function BatchAttendanceForm({
             <Users className="h-8 w-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
             <p className="text-sm font-bold text-slate-400">{isAr ? 'اختر فريقاً لعرض اللاعبين' : 'Select a team to view players'}</p>
           </div>
+        ) : guided && !sessionId ? (
+          <p className="py-8 text-center text-sm text-slate-500">{isAr ? 'اختر الحصة لعرض قائمة الحضور' : 'Choose the session to see the roster'}</p>
         ) : teamPlayers.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 py-12 text-center">
             <Users className="h-8 w-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
@@ -457,6 +499,10 @@ function BatchAttendanceForm({
             {/* Quick actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
               <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={markRemainingPresent} disabled={!sessionId || saving || markedCount === teamPlayers.length}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold bg-brand-600 text-white disabled:opacity-50">
+                  <Check className="h-3.5 w-3.5" /> {isAr ? 'الباقون حاضرون' : 'Mark remaining present'} ({teamPlayers.length - markedCount})
+                </button>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">{isAr ? 'تعيين الكل:' : 'Mark all:'}</span>
                 <button
                   onClick={() => markAll('present')}
@@ -558,7 +604,8 @@ function BatchAttendanceForm({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
+              disabled={saving}
               className="px-4 py-2 rounded-lg text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
             >
               {t.cancel}

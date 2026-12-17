@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Users, Trophy, Wallet, TrendingUp, Activity, Target,
-  Calendar, Award, Percent, Goal, ShieldCheck, Receipt, FileWarning, AlertTriangle,
+  Calendar, Award, Percent, Goal, ShieldCheck, Receipt, FileWarning, AlertTriangle, ClipboardCheck, ClipboardList, CalendarPlus, Star,
 } from 'lucide-react';
 import type { Player, Subscription, Match, Transaction, Staff, Team, Parent, PlayerEvaluation, Lang, Role, ViewId } from '@/types';
 import { StatCard, PageHeader } from '@/components/ui';
 import { DonutChart, BarChart, LineChart } from '@/components/Charts';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import { QuickActionMenu, type QuickActionGroup } from '@/components/QuickActionMenu';
 import { TelegramLinkCard } from '@/components/TelegramLinkCard';
 import { getSubscriptionReminders } from '@/lib/reminders';
 import { tr, monthsArray, statusLabel, positionLabel } from '@/lib/i18n';
@@ -22,11 +23,13 @@ interface DashboardProps {
   parents: Parent[];
   evaluations: PlayerEvaluation[];
   setCurrentTab: (v: ViewId) => void;
+  onCoachQuickAction?: (action: 'attendance' | 'review-attendance' | 'training' | 'add-evaluation' | 'evaluations') => void;
+  onManagerAction?: (entry: 'registration' | 'proofs' | 'new-evaluation' | 'new-match' | 'new-training') => void;
   activeRole: Role;
   lang: Lang;
 }
 
-export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, activeRole, lang }: DashboardProps) {
+export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, onManagerAction, onCoachQuickAction, activeRole, lang }: DashboardProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const MONTHS = monthsArray(lang);
@@ -138,6 +141,26 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
     [...matches].sort((a, b) => b.matchDate.localeCompare(a.matchDate)).slice(0, 4),
   [matches]);
 
+  const coachOpen = (action: 'attendance' | 'review-attendance' | 'training' | 'add-evaluation' | 'evaluations', view: ViewId) =>
+    () => { if (onCoachQuickAction) onCoachQuickAction(action); else setCurrentTab(view); };
+  const label = (ar: string, en: string) => isAr ? ar : en;
+  const quickGroups: QuickActionGroup[] =
+    activeRole === 'coach' ? [
+      { id:'attendance', label:label('الحضور','Attendance'), icon:ClipboardCheck, actions:[
+        { id:'record', label:label('تسجيل الحضور','Record attendance'), icon:ClipboardCheck, run:coachOpen('attendance','attendance') },
+        { id:'review', label:label('مراجعة السجل','Review records'), icon:ClipboardList, run:coachOpen('review-attendance','attendance') },
+      ]},
+      { id:'training', label:label('التدريب','Training'), icon:Calendar, actions:[
+        { id:'add', label:label('إضافة حصة','Add a session'), icon:CalendarPlus, run:coachOpen('training','schedules') },
+        { id:'schedule', label:label('عرض الجدول','View schedule'), icon:Calendar, run:() => setCurrentTab('schedules') },
+      ]},
+      { id:'progress', label:label('تطور اللاعبين','Player progress'), icon:Star, actions:[
+        { id:'evaluate', label:label('تقييم لاعب','Evaluate a player'), icon:Star, run:coachOpen('add-evaluation','evaluations') },
+        { id:'review-evaluation', label:label('مراجعة التقييمات','Review evaluations'), icon:ClipboardList, run:coachOpen('evaluations','evaluations') },
+        { id:'players', label:label('قائمة اللاعبين','Player list'), icon:Users, run:() => setCurrentTab('players') },
+      ]},
+    ] : [];
+
   return (
     <div className="space-y-6 text-right" dir={isAr ? 'rtl' : 'ltr'}>
       <PageHeader title={t.dashboard} subtitle={
@@ -149,6 +172,26 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           ? (isAr ? 'نظرة على اللاعبين والأداء الفني لفريقك' : 'Overview of your players and team performance')
           : (isAr ? 'نظرة على اللاعبين والاشتراكات والمتابعة اليومية' : 'Overview of players, subscriptions, and daily follow-up')
       } />
+
+      {activeRole === 'manager' && onManagerAction && <QuickActionMenu lang={lang} groups={[
+        { id:'approvals', label:isAr ? 'الموافقات' : 'Approvals', icon:ShieldCheck, actions:[
+          { id:'registration', label:isAr ? 'طلبات التسجيل' : 'Registration requests', icon:Users, run:() => onManagerAction('registration') },
+          { id:'proofs', label:isAr ? 'إثباتات الدفع' : 'Payment proofs', icon:Receipt, run:() => onManagerAction('proofs') },
+        ] },
+        { id:'evaluations', label:isAr ? 'التقييمات' : 'Evaluations', icon:Award, actions:[
+          { id:'new-evaluation', label:isAr ? 'إضافة تقييم' : 'Add evaluation', icon:Target, run:() => onManagerAction('new-evaluation') },
+          { id:'review-evaluations', label:isAr ? 'مراجعة التقييمات' : 'Review evaluations', icon:Award, run:() => setCurrentTab('evaluations') },
+        ] },
+        { id:'trainings', label:isAr ? 'التدريبات' : 'Training', icon:Activity, actions:[
+          { id:'new-training', label:isAr ? 'إضافة تدريب' : 'Add training', icon:Calendar, run:() => onManagerAction('new-training') },
+        ] },
+        { id:'matches' , label:isAr ? 'المباريات' : 'Matches', icon:Trophy, actions:[
+          { id:'new-match', label:isAr ? 'إضافة مباراة' : 'Add match', icon:Calendar, run:() => onManagerAction('new-match') },
+          { id:'review-matches', label:isAr ? 'عرض المباريات' : 'View matches', icon:Trophy, run:() => setCurrentTab('schedules') },
+        ] },
+      ]}/>}
+
+      {activeRole === 'coach' && onCoachQuickAction && quickGroups.length > 0 && <QuickActionMenu key={activeRole} groups={quickGroups} lang={lang} />}
 
       {['manager', 'coach', 'accountant', 'receptionist'].includes(activeRole) && <TelegramLinkCard lang={lang} />}
 

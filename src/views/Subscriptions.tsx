@@ -22,6 +22,7 @@ import { tr, planLabel, categoryLabel, paymentMethodLabel } from '@/lib/i18n';
 
 interface SubscriptionsProps {
   subscriptions: Subscription[];
+  startAtProofs?: boolean;
   transactions: Transaction[];
   players: Player[];
   parents: Parent[];
@@ -96,11 +97,12 @@ export function Subscriptions({
   onRefresh,
   activeRole,
   lang,
+  startAtProofs,
 }: SubscriptionsProps) {
   const planAmounts = getPlanAmounts(settings);
   const t = tr(lang);
   const isAr = lang === 'ar';
-  const [activeTab, setActiveTab] = useState<'subscriptions' | 'transactions' | 'reminders' | 'proofs'>('subscriptions');
+  const [activeTab, setActiveTab] = useState<'subscriptions' | 'transactions' | 'reminders' | 'proofs'>(() => activeRole === 'manager' && startAtProofs ? 'proofs' : 'subscriptions');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState('all');
