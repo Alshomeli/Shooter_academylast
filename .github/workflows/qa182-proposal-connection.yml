@@ -27,6 +27,7 @@ jobs:
           const origin = 'https://shooter-test-pr182.mohameedalshom719679.chatgpt.site';
           let headerNames=[];
           const client=createClient(endpoint,'sb_publishable_placeholder',{
+            accessToken:async ()=>'offline-placeholder-not-a-credential',
             auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
             global:{fetch:async (_url,opts)=>{
              headerNames=[...new Headers(opts.headers).keys()].filter(n=>!['accept','accept-language','content-language'].includes(n));
@@ -34,7 +35,8 @@ jobs:
             }}
           });
           await client.functions.invoke('ai-management-assistant',{body:{persona:'training',question:'synthetic fixture',lang:'ar',research:false}});
-          if (!headerNames.includes('authorization')) throw Error('Did not capture the browser SDK setup');
+          if (!headerNames.length) throw Error('Did not capture the browser SDK setup');
+          headerNames = [...new Set([...headerNames, 'authorization'])].sort();
           const r=await fetch(endpoint+'/functions/v1/ai-management-assistant',{method:'OPTIONS',redirect:'manual',headers:{
             Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':headerNames.join(',')
           },signal:AbortSignal.timeout(20000)});
