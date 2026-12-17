@@ -2,7 +2,7 @@ name: QA Parent registration and family receipt
 on:
   push:
     branches: [qa/parent-journey-20261218]
-    paths: ['.github/workflows/qa-parent-journey-20261218.yml']
+    paths: ['.github/workflows/qa-parent-journey-20261218.yml', 'scripts/test-local-family-browser.mjs']
 permissions:
   contents: read
 jobs:
