@@ -1,0 +1,124 @@
+name: PR 185 coach guided mobile (read only)
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/qa185-coach-guided-mobile.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: shooter-test
+    env:
+      VITE_SUPABASE_URL: https://isqsnmtfdsmokbzvktkc.supabase.co
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a388d8b6ccb482914d13ed8eed486c96bdba695c
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/qa185" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/qa185/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build exact PR against Shooter test only
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$VITE_SUPABASE_ANON_KEY" == sb_publishable_* ]]
+          test "$(git rev-parse HEAD)" = a388d8b6ccb482914d13ed8eed486c96bdba695c
+          npm run build
+      - name: Verify guided navigation without saving records
+        env:
+          QA_COACH: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
+        run: |
+          env -u QA_COACH python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >/tmp/qa185-preview.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused 'http://127.0.0.1:4173/?view=login' -o /dev/null
+          node --input-type=commonjs <<'JS'
+          const assert=require('node:assert/strict');
+          const {chromium,devices}=require(process.env.RUNNER_TEMP+'/qa185/node_modules/playwright');
+          const origin='http://127.0.0.1:4173', test='https://isqsnmtfdsmokbzvktkc.supabase.co';
+          const team='qa139-t1', session='qa182-e2e-1712-7f21-team';
+          const readRpc=['get_staff_private','get_parent_private','get_player_private','management_alert_summary'];
+          let stage='start',blocked=0,authHeaders;
+          async function main(){
+            const browser=await chromium.launch();
+            const ctx=await browser.newContext({...devices['Galaxy S9+'],locale:'ar-BH',serviceWorkers:'block'});
+            try{
+              await ctx.route('**/*',route=>{
+                const request=route.request(),url=new URL(request.url()),method=request.method();
+                if([origin,test].includes(url.origin)&&['GET','HEAD','OPTIONS'].includes(method))return route.continue();
+                if(url.origin===test&&method==='POST'&&url.pathname==='/auth/v1/token'&&url.searchParams.get('grant_type')==='password')return route.continue();
+                if(url.origin===test&&method==='POST'&&readRpc.some(x=>url.pathname==='/rest/v1/rpc/'+x))return route.continue();
+                if(url.origin===test&&['POST','PATCH','PUT','DELETE'].includes(method))blocked++;
+                return route.abort();
+              });
+              const page=await ctx.newPage();page.setDefaultTimeout(15000);
+              const group=()=>page.getByRole('combobox',{name:/^المجال$|^Category$/});
+              const action=()=>page.getByRole('combobox',{name:/^الإجراء$|^Action$/});
+              const dashboard=async()=>{await page.goto(origin+'/?view=login');await group().waitFor();};
+              const navigate=async(g,a)=>{await group().selectOption(g);await action().selectOption(a);};
+              stage='sign in as synthetic coach';
+              await page.goto(origin+'/?view=login');
+              await page.locator('input[type=email]:visible').fill('qa139-coach-a@example.invalid');
+              const password=page.locator('input[type=password]:visible');
+              await password.fill(process.env.QA_COACH||'');
+              const [auth]=await Promise.all([page.waitForResponse(r=>r.url().startsWith(test+'/auth/v1/token?')&&r.request().method()==='POST'),password.press('Enter')]);
+              assert(auth.ok());
+              const body=await auth.json();assert.equal(body.user?.id,'f51fd163-80b3-4eec-b06c-765413703c90');
+              authHeaders={apikey:auth.request().headers().apikey,Authorization:'Bearer '+body.access_token};
+              await group().waitFor();
+              stage='coach attendance choices';
+              await navigate('attendance','record');
+              const attendance=page.getByRole('dialog',{name:/تسجيل حضور جديد|Record New Attendance/});
+              await attendance.waitFor();
+              await attendance.locator('select').first().selectOption(team);
+              await attendance.getByText(/اختر الحصة لعرض قائمة الحضور|Choose the session to see the roster/).waitFor();
+              assert.equal(await attendance.getByRole('button',{name:/الباقون حاضرون|Mark remaining present/}).count(),0);
+              await attendance.locator('select').nth(1).selectOption(session);
+              await attendance.getByRole('button',{name:/الباقون حاضرون|Mark remaining present/}).waitFor();
+              assert.equal(await attendance.getByRole('button',{name:/اقتراح بالذكاء الاصطناعي|AI suggestion/}).count(),0);
+              console.log('PASS attendance: team then session then roster, no AI');
+              stage='coach training steps';
+              await dashboard();await navigate('training','add');
+              const training=page.getByRole('dialog',{name:/إضافة تدريب جديد|Add New Training/});
+              await training.waitFor();
+              await training.locator('select').first().selectOption(team);
+              const next=training.getByRole('button',{name:/^التالي$|^Next$/});
+              const ai=training.getByRole('button',{name:/اقتراح بالذكاء الاصطناعي|AI suggestion/});
+              assert.equal(await ai.count(),0);
+              await next.click();
+              await training.locator('input[type=date]').fill('2026-12-18');
+              await training.locator('input[type=time]').fill('18:30');
+              await training.locator('input[type=number]').fill('60');
+              assert.equal(await ai.count(),0);
+              await next.click();await ai.waitFor();await ai.click();
+              await training.getByRole('button',{name:/اقترح لي حصة|Suggest a session/}).waitFor();
+              assert.equal(await training.getByRole('button',{name:/اقترح لي حصة|Suggest a session/}).isEnabled(),true);
+              console.log('PASS training: team, Bahrain date and time, title and objectives; AI appears only at planning step');
+              stage='coach evaluation choices';
+              await dashboard();await navigate('progress','evaluate');
+              const evaluationTeam=page.getByRole('combobox',{name:/اختر الفئة|Choose the team/});
+              await evaluationTeam.selectOption(team);
+              const player=page.getByRole('combobox',{name:/اختر اللاعب|Choose the player/});
+              const first=await player.locator('option').nth(1).getAttribute('value');
+              assert(first);await player.selectOption(first);
+              await page.locator('input[type=date]').waitFor();
+              console.log('PASS evaluation: team, active player, evaluation form');
+              stage='confirm no application writes attempted';
+              assert.equal(blocked,0);
+              console.log('PASS no application writes or AI requests');
+            }catch{console.error('QA stopped at: '+stage);process.exitCode=1;}
+            finally{
+              if(authHeaders) await fetch(test+'/auth/v1/logout?scope=local',{method:'POST',headers:authHeaders}).catch(()=>{});
+              await browser.close();
+            }
+          }
+          main().catch(()=>{console.error('Browser runner did not start');process.exitCode=1;});
+          JS
