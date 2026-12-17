@@ -98,10 +98,20 @@ try {
  configureLocalFamilyPilot(parentId,true);
  console.log('PASS preview entry hidden with pilot off for the synthetic family');
  const p=await open('parent',a);
- // First-time parent can defer the separate individual-payment prompt.
- await p.getByRole('button',{name:'Later',exact:true}).click();
- await p.getByRole('button',{name:'Skip',exact:true}).click();
- await p.getByRole('button',{name:'Preview shared receipt (beta)'}).click();
+ // The first page may already have completed onboarding for this account.
+ const preview=p.getByRole('button',{name:'Preview shared receipt (beta)'});
+ const later=p.getByRole('button',{name:'Later',exact:true});
+ const skip=p.getByRole('button',{name:'Skip',exact:true});
+ for (let i=0;i<3;i++) {
+  const first=await Promise.race([
+   preview.waitFor({state:'visible'}).then(()=> 'preview'),
+   later.waitFor({state:'visible'}).then(()=> 'later'),
+   skip.waitFor({state:'visible'}).then(()=> 'skip'),
+  ]);
+  if(first==='preview') break;
+  await (first==='later'?later:skip).click();
+ }
+ await preview.click();
  await p.getByText('2 subscriptions — 46.000 BHD',{exact:true}).waitFor();
  console.log('PASS preview entry visible after enabling only the synthetic family');
  await p.getByLabel('Transfer date',{exact:true}).fill(periodStart);
