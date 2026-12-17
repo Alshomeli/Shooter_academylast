@@ -22,6 +22,7 @@ import { compressImage, formatBytes } from '@/lib/image-compress';
 interface Props {
   lang: Lang;
   initial?: RegistrationApplication;
+  addingChildToExistingFamily?: boolean;
   onSaved?: () => Promise<void>;
   onExit?: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -44,7 +45,7 @@ interface ExtraDoc {
   uploading: boolean; uploaded: boolean; error?: string;
 }
 
-export function Registration({ lang, initial, onSaved, onExit, onBusyChange }: Props) {
+export function Registration({ lang, initial, addingChildToExistingFamily = false, onSaved, onExit, onBusyChange }: Props) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const [step, setStep] = useState<Step>(0);
@@ -54,7 +55,7 @@ export function Registration({ lang, initial, onSaved, onExit, onBusyChange }: P
   const [resumeApp, setResumeApp] = useState(initial);
   const [existingApp, setExistingApp] = useState<RegistrationApplication | null>(null);
   const [userEmail, setUserEmail] = useState('');
-  const [regType, setRegType] = useState<RegistrationType | ''>('');
+  const [regType, setRegType] = useState<RegistrationType | ''>(addingChildToExistingFamily ? 'new_application' : '');
   const [requestId] = useState(() => crypto.randomUUID());
   const [parent, setParent] = useState<RegistrationParentInput>({
     registrationType: 'new_application', fullName: '', nationalId: '', phone: '', email: '',
@@ -376,19 +377,19 @@ export function Registration({ lang, initial, onSaved, onExit, onBusyChange }: P
           <div className="space-y-4">
             <h2 className="text-base font-black text-slate-900 dark:text-white">{t.regStepType}</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <TypeCard
+              {!addingChildToExistingFamily && <TypeCard
                 selected={regType === 'initial_onboarding'}
                 onClick={() => setRegType('initial_onboarding')}
                 title={t.regTypeOnboarding}
                 description={t.regTypeOnboardingDesc}
                 icon={<Users className="h-6 w-6" />}
                 color="blue"
-              />
+              />}
               <TypeCard
                 selected={regType === 'new_application'}
                 onClick={() => setRegType('new_application')}
-                title={t.regTypeNew}
-                description={t.regTypeNewDesc}
+                title={addingChildToExistingFamily ? (isAr ? 'إضافة ابن إلى حسابك' : 'Add a child to your account') : t.regTypeNew}
+                description={addingChildToExistingFamily ? (isAr ? 'يُرسل الطلب من حساب ولي الأمر الحالي، بدون إنشاء حساب جديد.' : 'Submit this request from your existing guardian account, without creating a new account.') : t.regTypeNewDesc}
                 icon={<Plus className="h-6 w-6" />}
                 color="emerald"
               />

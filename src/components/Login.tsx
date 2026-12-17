@@ -133,7 +133,10 @@ export function Login({ onLogin, lang, setLang, recovery = false, registrationEn
           <button type="button" disabled={busy} aria-pressed={registrationKind === 'staff'} onClick={() => setRegistrationKind('staff')} className={`rounded-lg border px-3 py-3 text-sm font-bold disabled:opacity-60 ${registrationKind === 'staff' ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-slate-200 dark:border-slate-600'}`}>{text('الموظف', 'Staff')}</button>
         </div>
         {screen === 'register' && registrationKind === 'staff' && <p className="mt-2 text-xs text-slate-500">{text('يشمل الموظف: المدير والمدرب ومساعد المدرب ومدرب الحراس والاستقبال والمحاسب. جميعها طلبات تحتاج موافقة الإدارة.', 'Staff includes managers, coaches, assistant coaches, goalkeeper coaches, receptionists and accountants. All applications require management approval.')}</p>}
-        {screen === 'register' && registrationKind === 'parent' && <p className="mt-2 text-xs text-slate-500">{text('يتم تسجيل اللاعب ضمن حساب ولي الأمر، دون حساب دخول مستقل.', 'Players are registered under the parent account, without a separate sign-in.')}</p>}
+        {screen === 'register' && registrationKind === 'parent' && <div className="mt-3 rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-slate-900 dark:border-brand-800 dark:bg-slate-800 dark:text-slate-100">
+          <p>{text('إذا عندك حساب ولي أمر، ما تحتاج حساب جديد. ادخل بحسابك واختر «أبنائي ← إضافة ابن».', 'Already have a guardian account? Sign in and choose My children → Add a child. No new account is needed.')}</p>
+          <button type="button" disabled={busy} onClick={() => changeScreen('login')} className="mt-2 font-bold underline">{text('دخول بحساب ولي الأمر الحالي', 'Sign in to your existing guardian account')}</button>
+        </div>}
       </div>}
       <form onSubmit={submit} className="space-y-4">
         <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
