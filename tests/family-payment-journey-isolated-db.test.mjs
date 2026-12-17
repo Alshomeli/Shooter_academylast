@@ -7,7 +7,7 @@ test('isolated family payment journey: approval, activation, receipts, ledger an
  const db = new PGlite();
  try {
   await db.exec(`
-   create schema auth;
+   create schema auth; create schema internal;
    create role anon;
    create role authenticated;
    create function auth.uid() returns uuid language sql stable
@@ -45,10 +45,24 @@ test('isolated family payment journey: approval, activation, receipts, ledger an
   `);
   const approval = await readFile(new URL('../supabase/migrations/20261018036000_family_receipt_manager_approval.sql', import.meta.url),'utf8');
   await db.exec(approval);
+  // Reproduce deployed drift: invoker cannot access staff or financial tables.
+  await db.exec("alter function public.approve_family_payment_receipt(uuid,numeric) security invoker; grant usage on schema auth,internal to authenticated; set role authenticated");
+  await assert.rejects(db.query("select public.approve_family_payment_receipt('55555555-5555-4555-8555-555555555555',35)"),/permission denied/);
+  await db.exec("reset role");
+  // The resubmission function must exist with its production-compatible signature.
+  await db.exec("create function public.resubmit_family_payment_receipt(p_receipt_id uuid,p_proof_path text,p_transfer_date date) returns uuid language sql as $$select $1$$");
+  await db.exec(await readFile(new URL('../supabase/migrations/20261217235651_munqidh_family_approval_boundary.sql',import.meta.url),'utf8'));
+  await db.exec("select set_config('test.user_id','22222222-2222-4222-8222-222222222222',false);set role authenticated");
+  await assert.rejects(db.query("select public.approve_family_payment_receipt('55555555-5555-4555-8555-555555555555',35)"),/Manager authorization required/);
+  await db.exec("reset role;select set_config('test.user_id','11111111-1111-4111-8111-111111111111',false);set role authenticated");
+
   const id='55555555-5555-4555-8555-555555555555';
   await assert.rejects(db.query('select public.approve_family_payment_receipt($1::uuid,$2::numeric)',[id,34]),/mismatch/i);
+  await db.exec('reset role');
   assert.equal((await db.query('select count(*)::int as n from public.transactions')).rows[0].n,0);
+  await db.exec('set role authenticated');
   await db.query('select public.approve_family_payment_receipt($1::uuid,$2::numeric)',[id,35]);
+  await db.exec('reset role');
   const tx=await db.query('select subscription_id,amount from public.transactions order by subscription_id');
   assert.deepEqual(tx.rows.map(x=>[x.subscription_id,Number(x.amount)]),[['sub-one',20],['sub-two',15]]);
   const subs=await db.query('select status from public.subscriptions');
@@ -58,7 +72,9 @@ test('isolated family payment journey: approval, activation, receipts, ledger an
   const items=await db.query('select receipt_number from public.family_payment_receipt_items');
   assert.equal(new Set(items.rows.map(x=>String(x.receipt_number))).size,2);
   assert.equal((await db.query('select count(*)::int as n from public.notifications')).rows[0].n,1);
+  await db.exec('set role authenticated');
   await assert.rejects(db.query('select public.approve_family_payment_receipt($1::uuid,$2::numeric)',[id,35]),/not pending/i);
+  await db.exec('reset role');
   assert.equal((await db.query('select count(*)::int as n from public.transactions')).rows[0].n,2);
  } finally { await db.close(); }
 });

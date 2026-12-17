@@ -7,7 +7,7 @@ test('isolated family intake verifies parent, siblings, one period, proof owners
  const db=new PGlite();
  try {
   await db.exec(`
-   create schema auth; create schema storage;
+   create schema auth; create schema storage; create schema internal;
    create role anon; create role authenticated;
    create function auth.uid() returns uuid language sql stable as $$select current_setting('test.user_id',true)::uuid$$;
    create table auth.users(id uuid primary key);
@@ -55,8 +55,20 @@ test('isolated family intake verifies parent, siblings, one period, proof owners
   await who(manager);
   await db.query("select public.review_family_payment_receipt($1::uuid,'needs_info','Use a clearer copy')", [id]);
   await who(parent);
+  // Hosted invoker drift fails without broad table grants; restore private checked implementation.
+  await db.exec("alter function public.resubmit_family_payment_receipt(uuid,text,date) security invoker; grant usage on schema auth,internal to authenticated; set role authenticated");
+  await assert.rejects(db.query("select public.resubmit_family_payment_receipt($1::uuid,$2::text,'2026-10-19'::date)",[id,updatedProof]),/permission denied/);
+  await db.exec("reset role; create function public.approve_family_payment_receipt(p_receipt_id uuid,p_confirmed_amount numeric) returns uuid language sql as $$select $1$$");
+  await db.exec(await readFile(new URL('../supabase/migrations/20261217235651_munqidh_family_approval_boundary.sql', import.meta.url), 'utf8'));
+  await who('22222222-2222-4222-8222-222222222222');
+  await db.exec('set role authenticated');
+  await assert.rejects(db.query("select public.resubmit_family_payment_receipt($1::uuid,$2::text,'2026-10-19'::date)",[id,updatedProof]),/not owned by parent/);
+  await db.exec('reset role');
+  await who(parent);
+  await db.exec('set role authenticated');
   const corrected = await db.query("select public.resubmit_family_payment_receipt($1::uuid,$2::text,'2026-10-19'::date) as id", [id, updatedProof]);
   assert.equal(corrected.rows[0].id, id);
+  await db.exec('reset role');
   assert.deepEqual((await db.query('select id,status,proof_path,review_note from public.family_payment_receipts')).rows, [
     { id, status: 'pending', proof_path: updatedProof, review_note: null },
   ]);
