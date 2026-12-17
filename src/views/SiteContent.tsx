@@ -31,6 +31,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   const [isNew,setIsNew]=useState(false);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
+  const [contentLoaded,setContentLoaded]=useState(false);
   const [error,setError]=useState('');
   const [message,setMessage]=useState('');
   const [aiProposal,setAiProposal]=useState('');
@@ -77,8 +78,8 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   const [showHistory,setShowHistory]=useState(false);
   const reload=useCallback(async()=>{
     setLoading(true);
-    try { const result=await readManagerContent();setItems(result.items.filter(item=>!item.archived_at));setArchivedItems(result.items.filter(item=>item.archived_at));setPublished(result.published); }
-    catch(e){setError(e instanceof Error?e.message:String((e as {message?:string}).message||e));}
+    try { const result=await readManagerContent();setItems(result.items.filter(item=>!item.archived_at));setArchivedItems(result.items.filter(item=>item.archived_at));setPublished(result.published);setContentLoaded(true); }
+    catch(e){setContentLoaded(false);setError(e instanceof Error?e.message:String((e as {message?:string}).message||e));}
     finally{setLoading(false);}
   },[]);
   useEffect(()=>{if(activeRole==='manager') void reload();},[activeRole,reload]);
@@ -230,27 +231,32 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
     });
   };
   const navigateStudio=(section:StudioSection)=>{
+    if(!contentLoaded||busy||loading)return;
     const nextKind=section==='gallery'?'gallery':section==='news'?'news':'contact';
     if(selected?.kind!==nextKind){
       const stored=items.find(item=>item.id===selected?.id);
       if(selected && (isNew || !stored || JSON.stringify(stored.payload)!==JSON.stringify(selected.payload) || stored.sort_order!==selected.sort_order)
         && !window.confirm(ar?'عندك تعديلات غير محفوظة. تنتقل بدون حفظ؟':'Leave your unsaved edits?')) return;
-      const next=nextKind==='contact'?items.find(item=>item.kind==='contact'):null;
-      setKind(nextKind);setSelected(next?{...next,payload:{...next.payload}}:null);
-      setIsNew(false);setPreview(null);setAiProposal('');setShowHistory(false);
+      const next=nextKind==='contact'?items.find(item=>item.kind==='contact'):undefined;
+      // The test site can have no saved homepage draft. Opening an editable
+      // card boots the editor in memory; only the explicit Save action writes.
+      const local:ContentItem|null=nextKind==='contact'&&!next
+        ? {id:crypto.randomUUID(),kind:'contact',payload:{},sort_order:items.length,version:1}
+        : null;
+      setKind(nextKind);setSelected(next?{...next,payload:{...next.payload}}:local);
+      setIsNew(Boolean(local));setPreview(null);setAiProposal('');setShowHistory(false);
     }
     setStudioSection(section);
-    if(section==='gallery'||section==='news'||section==='contact'){
-      const target=section==='contact'?(selected?.kind==='contact'||items.some(item=>item.kind==='contact')?'home-section-contact':'studio-content-editor'):'studio-content-editor';
-      requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({block:'start'}));
-    }
+    const target=section==='about'||section==='programs'?'studio-inline-editor'
+      :section==='contact'?'home-section-contact':'studio-content-editor';
+    requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({block:'nearest'}));
   };
-  return <section className="space-y-5" dir={ar?'rtl':'ltr'}>
+  return <section className="min-w-0 space-y-5" dir={ar?'rtl':'ltr'}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-black">{ar?'إدارة الموقع':'Website content'}</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{ar?'المسودات خاصة. التعديلات تظهر للزوار بعد النشر فقط.':'Drafts are private. Visitors see changes only after publishing.'}</p></div><a href="/" target="_blank" rel="noopener noreferrer" className={button}><Globe size={16}/>{ar?'فتح الموقع':'Open website'}</a></div>
     <div className="grid grid-cols-2 gap-3"><div className={box}>{ar?'منشور':'Published'} <b>{published.length}</b></div><div className={box}>{ar?'غير منشور':'Unpublished'} <b>{items.filter(i=>!published.some(p=>p.id===i.id)).length}</b></div></div>
     {error&&<div role="alert" className="rounded-lg bg-red-100 p-3 text-red-900">{error}<button className="ms-3 underline" onClick={()=>void reload()}>{ar?'إعادة التحميل':'Reload'}</button></div>}
     {message&&<p role="status" className="rounded-lg bg-green-100 p-3 text-green-900">{message}</p>}
-    <ShooterStudio lang={lang} busy={busy||loading}
+    <ShooterStudio lang={lang} busy={busy||loading||!contentLoaded}
       section={selected?.kind==='contact'?studioSection:null}
       payload={selected?.kind==='contact'?selected.payload:items.find(item=>item.kind==='contact')?.payload??{}}
       programs={selected?.kind==='contact'?currentPrograms():defaultPrograms}

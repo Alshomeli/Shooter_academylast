@@ -50,7 +50,7 @@ export function ShooterStudio({ lang, busy, section, payload, programs, onChoose
           <button type="button" className={styles} onClick={() => setPreviewLang(arPreview ? 'en' : 'ar')}>{arPreview ? 'English' : 'العربية'}</button>
         </div>
       </div>
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]">
         <div lang={previewLang} dir={arPreview ? 'rtl' : 'ltr'} className={`mx-auto w-full overflow-hidden rounded-2xl bg-slate-950 text-white ${device === 'phone' ? 'max-w-[400px]' : ''}`}>
           <div className="border-b border-white/20 bg-red-800 px-4 py-4 text-sm font-black tracking-wider">SHOOTER ACADEMY</div>
           <div className="space-y-2 p-3">
@@ -73,7 +73,7 @@ export function ShooterStudio({ lang, busy, section, payload, programs, onChoose
             })}
           </div>
         </div>
-        {editable ? <div className="space-y-3">
+        {editable ? <div id="studio-inline-editor" className="min-w-0 scroll-mt-24 space-y-3" role="region" aria-label={ar ? 'محرّر النص' : 'Text editor'}>
           {fields.map(([key, labelAr, labelEn]) => <label key={key} className="block space-y-1 text-sm font-bold">
             <span>{ar ? labelAr : labelEn} · {arPreview ? 'العربية' : 'English'}</span>
             <textarea rows={key.endsWith('title') ? 1 : 3} disabled={busy} className="block w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-slate-600 dark:bg-slate-950"
