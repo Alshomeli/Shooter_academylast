@@ -7,6 +7,7 @@ on:
       - 'tests/fixtures/studio-video-*-prototype.*'
       - 'tests/studio-video-*-prototype.cjs'
       - 'tests/studio-video-storage-prototype.mjs'
+      - 'tests/fixtures/studio-video-container/**'
   workflow_dispatch:
 
 permissions:
@@ -75,3 +76,30 @@ jobs:
       - name: Remove disposable services and synthetic data
         if: always()
         run: npx --yes supabase@2 stop --no-backup || true
+
+  no-network-worker-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build throwaway worker container
+        run: docker build -f tests/fixtures/studio-video-container/Dockerfile -t local-studio-video-proof .
+      - name: Verify worker accepts valid synthetic video and rejects an overlong one
+        shell: bash
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update; sudo apt-get install -y --no-install-recommends ffmpeg; }
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          for sec in 45 46; do
+            ffmpeg -nostdin -v error -f lavfi -i 'color=c=navy:s=32x32:r=10' -t "$sec" -c:v libx264 -pix_fmt yuv420p "$tmp/$sec.mp4"
+          done
+          run_probe() {
+            timeout 15s docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges local-studio-video-proof
+          }
+          run_probe < "$tmp/45.mp4" | grep -Fx '{"ok":true,"durationMs":45000}'
+          status=0
+          run_probe < "$tmp/46.mp4" > "$tmp/rejected.json" || status=$?
+          test "$status" -eq 1
+          grep -Fx '{"ok":false,"code":"video_not_verified"}' "$tmp/rejected.json"
