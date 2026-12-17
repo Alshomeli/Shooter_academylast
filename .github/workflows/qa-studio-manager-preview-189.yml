@@ -1,0 +1,38 @@
+name: Shooter Studio 189 test manager preview
+on:
+  push:
+    branches: [Staging-shooter]
+    paths: ['.github/workflows/qa-studio-manager-preview-189.yml']
+permissions:
+  contents: read
+jobs:
+  studio-manager:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter'
+    environment: shooter-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e5814cda14db883cee2d9409cd0e9a3baa4108d5
+          path: preview
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: preview/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: preview
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1 && npx playwright install chromium --with-deps
+        working-directory: preview
+      - name: Open the preview with the test manager
+        env:
+          SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
+        working-directory: preview
+        run: |
+          test "$(git rev-parse HEAD)" = e5814cda14db883cee2d9409cd0e9a3baa4108d5
+          cp ../scripts/qa-studio-manager-preview-189.mjs scripts/
+          node scripts/qa-studio-manager-preview-189.mjs
