@@ -133,10 +133,16 @@ export default function App() {
   const [currentTab, setCurrentTabState] = useState<ViewId>(() =>
     getInitialTab(window.location.pathname, window.location.search, window.location.hash)
   );
-  const setCurrentTab = useCallback((tab: ViewId) => {
+  const [managerApprovalEntry, setManagerApprovalEntry] = useState<'registration' | 'proofs' | null>(null);
+  const setCurrentTab = useCallback((tab: ViewId, entry: 'registration' | 'proofs' | null = null) => {
+    setManagerApprovalEntry(entry);
     setCurrentTabState(tab);
     window.history.replaceState(window.history.state, '', getTabUrl(tab, window.location.href));
   }, []);
+  const openManagerApproval = (entry: 'registration' | 'proofs') => {
+    if (currentUser?.role !== 'manager' || activeRole !== 'manager') return;
+    setCurrentTab(entry === 'registration' ? 'registration-admin' : 'subscriptions', entry);
+  };
   const entryPath = window.location.pathname.replace(/\/+$/, '') || '/';
   const parentDirectEntry = entryPath === '/parent';
   const coachDirectEntry = entryPath === '/coach';
@@ -559,7 +565,7 @@ export default function App() {
   const renderView = () => {
     switch (safeCurrentTab) {
       case 'dashboard':
-        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} activeRole={activeRole} lang={lang} />;
+        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} onManagerApproval={currentUser?.role === 'manager' ? openManagerApproval : undefined} activeRole={activeRole} lang={lang} />;
       case 'approvals':
         return <Approvals teams={data.teams} onRefresh={loadAllData} players={data.players} staff={data.staff} onPlayersChange={savePlayers} onStaffChange={saveStaff} activeRole={activeRole} lang={lang} />;
       case 'players':
@@ -571,7 +577,7 @@ export default function App() {
       case 'staff':
         return <StaffView staff={data.staff} teams={data.teams} players={data.players} onStaffChange={saveStaff} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
       case 'subscriptions':
-        return <Subscriptions onPayment={async (sub, method) => { await db.recordPayment(sub, method); await loadAllData(); }} subscriptions={data.subscriptions} transactions={data.transactions} players={data.players} parents={data.parents} staff={data.staff} settings={data.settings} onSubscriptionsChange={saveSubscriptions} onTransactionsChange={saveTransactions} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
+        return <Subscriptions startAtProofs={currentUser?.role === 'manager' && managerApprovalEntry === 'proofs'} onPayment={async (sub, method) => { await db.recordPayment(sub, method); await loadAllData(); }} subscriptions={data.subscriptions} transactions={data.transactions} players={data.players} parents={data.parents} staff={data.staff} settings={data.settings} onSubscriptionsChange={saveSubscriptions} onTransactionsChange={saveTransactions} onRefresh={loadAllData} activeRole={activeRole} lang={lang} />;
       case 'attendance':
         return <AttendanceView players={data.players} teams={sessionTeams} matches={data.matches} trainings={data.trainings} attendance={data.attendance} onAttendanceChange={saveAttendance} activeRole={activeRole} lang={lang} />;
       case 'schedules':
@@ -599,9 +605,9 @@ export default function App() {
       case 'staff-registration':
         return currentUser ? <StaffRegistration user={currentUser} lang={lang} onLogout={handleLogout} onApproved={handleStaffApproved} /> : null;
       case 'registration-admin':
-        return <RegistrationAdmin lang={lang} activeRole={activeRole} teams={data.teams} players={data.players} onRefresh={loadAllData} />;
+        return <RegistrationAdmin startAtPending={currentUser?.role === 'manager' && managerApprovalEntry === 'registration'} lang={lang} activeRole={activeRole} teams={data.teams} players={data.players} onRefresh={loadAllData} />;
       default:
-        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} activeRole={activeRole} lang={lang} />;
+        return <Dashboard players={data.players} subscriptions={data.subscriptions} matches={data.matches} transactions={data.transactions} staff={data.staff} teams={data.teams} parents={data.parents} evaluations={data.evaluations} setCurrentTab={setCurrentTab} onManagerApproval={currentUser?.role === 'manager' ? openManagerApproval : undefined} activeRole={activeRole} lang={lang} />;
     }
   };
 

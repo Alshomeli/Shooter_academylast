@@ -19,6 +19,7 @@ import {
 interface Props {
   lang: Lang;
   activeRole: Role;
+  startAtPending?: boolean;
   teams: Team[];
   players: Player[];
   onRefresh: () => Promise<void>;
@@ -35,7 +36,7 @@ const STATUS_CONFIGS: Record<RegistrationStatus, { color: 'slate' | 'amber' | 'b
 
 const maskCpr = (v?: string) => v && v.length > 4 ? '***' + v.slice(-4) : v || '—';
 
-export function RegistrationAdmin({ lang, activeRole, teams, players, onRefresh }: Props) {
+export function RegistrationAdmin({ lang, activeRole, startAtPending, teams, players, onRefresh }: Props) {
   const t = tr(lang);
   const isAr = lang === 'ar';
 
@@ -44,7 +45,7 @@ export function RegistrationAdmin({ lang, activeRole, teams, players, onRefresh 
   const [error, setError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [selectedApp, setSelectedApp] = useState<RegistrationApplication | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>(() => activeRole === 'manager' && startAtPending ? 'pending' : 'all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');

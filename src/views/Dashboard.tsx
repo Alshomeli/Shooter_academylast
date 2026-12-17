@@ -7,6 +7,7 @@ import type { Player, Subscription, Match, Transaction, Staff, Team, Parent, Pla
 import { StatCard, PageHeader } from '@/components/ui';
 import { DonutChart, BarChart, LineChart } from '@/components/Charts';
 import { RemindersPanel } from '@/components/RemindersPanel';
+import { QuickActionMenu } from '@/components/QuickActionMenu';
 import { TelegramLinkCard } from '@/components/TelegramLinkCard';
 import { getSubscriptionReminders } from '@/lib/reminders';
 import { tr, monthsArray, statusLabel, positionLabel } from '@/lib/i18n';
@@ -22,11 +23,12 @@ interface DashboardProps {
   parents: Parent[];
   evaluations: PlayerEvaluation[];
   setCurrentTab: (v: ViewId) => void;
+  onManagerApproval?: (entry: 'registration' | 'proofs') => void;
   activeRole: Role;
   lang: Lang;
 }
 
-export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, activeRole, lang }: DashboardProps) {
+export function Dashboard({ players, subscriptions, matches, transactions, staff, teams, parents, evaluations, setCurrentTab, onManagerApproval, activeRole, lang }: DashboardProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
   const MONTHS = monthsArray(lang);
@@ -149,6 +151,13 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           ? (isAr ? 'نظرة على اللاعبين والأداء الفني لفريقك' : 'Overview of your players and team performance')
           : (isAr ? 'نظرة على اللاعبين والاشتراكات والمتابعة اليومية' : 'Overview of players, subscriptions, and daily follow-up')
       } />
+
+      {activeRole === 'manager' && onManagerApproval && <QuickActionMenu lang={lang} groups={[
+        { id:'approvals', label:isAr ? 'الموافقات' : 'Approvals', icon:ShieldCheck, actions:[
+          { id:'registration', label:isAr ? 'طلبات التسجيل' : 'Registration requests', icon:Users, run:() => onManagerApproval('registration') },
+          { id:'proofs', label:isAr ? 'إثباتات الدفع' : 'Payment proofs', icon:Receipt, run:() => onManagerApproval('proofs') },
+        ] },
+      ]}/>}
 
       {['manager', 'coach', 'accountant', 'receptionist'].includes(activeRole) && <TelegramLinkCard lang={lang} />}
 
