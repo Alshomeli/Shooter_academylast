@@ -41,7 +41,7 @@ jobs:
           test ! -f supabase/.temp/project-ref
           test ! -n "$SUPABASE_ACCESS_TOKEN"
           PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          do $
+          do $acl$
           declare f regprocedure;
           begin
             foreach f in array array[
@@ -54,7 +54,7 @@ jobs:
               then raise exception 'Unexpected caller permission for %',f; end if;
             end loop;
           end
-          $;
+          $acl$;
           SQL
       - name: Install isolated Chromium
         run: |
