@@ -36,18 +36,32 @@ jobs:
           test ! -n "$SUPABASE_ACCESS_TOKEN"
           PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/fixtures/family-receipt-bahrain-clock-candidate.sql
           PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select current_date as utc_date,(now() at time zone 'Asia/Bahrain')::date as bahrain_date;"
-      - name: Verify browser permissions are limited to authenticated callers
+      - name: Model function permission drift and verify a minimal repair on loopback
         run: |
           test ! -f supabase/.temp/project-ref
           test ! -n "$SUPABASE_ACCESS_TOKEN"
           PGPASSWORD=postgres psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          -- Recreate the observed execution permissions on loopback only.
+          revoke execute on function public.submit_family_payment_receipt(text[],text,date), public.resubmit_family_payment_receipt(uuid,text,date), public.review_family_payment_receipt(uuid,text,text), public.approve_family_payment_receipt(uuid,numeric) from public, anon, authenticated;
+          do $before$
+          begin
+            if has_function_privilege('authenticated','public.submit_family_payment_receipt(text[],text,date)','execute')
+              or has_function_privilege('authenticated','public.resubmit_family_payment_receipt(uuid,text,date)','execute')
+              or has_function_privilege('authenticated','public.review_family_payment_receipt(uuid,text,text)','execute')
+              or has_function_privilege('authenticated','public.approve_family_payment_receipt(uuid,numeric)','execute')
+            then raise exception 'Disposable environment did not reproduce the catalog baseline'; end if;
+          end
+          $before$;
+          grant execute on function public.submit_family_payment_receipt(text[],text,date), public.resubmit_family_payment_receipt(uuid,text,date), public.review_family_payment_receipt(uuid,text,text), public.approve_family_payment_receipt(uuid,numeric) to authenticated;
           do $acl$
           declare f regprocedure;
           begin
             foreach f in array array[
               'public.submit_family_payment_receipt(text[],text,date)'::regprocedure,
               'public.resubmit_family_payment_receipt(uuid,text,date)'::regprocedure,
-              'public.review_family_payment_receipt(uuid,text,text)'::regprocedure
+              'public.review_family_payment_receipt(uuid,text,text)'::regprocedure,
+              'public.approve_family_payment_receipt(uuid,numeric)'::regprocedure
             ] loop
               if has_function_privilege('anon',f,'execute')
                 or not has_function_privilege('authenticated',f,'execute')
@@ -55,6 +69,7 @@ jobs:
             end loop;
           end
           $acl$;
+          commit;
           SQL
       - name: Install isolated Chromium
         run: |
