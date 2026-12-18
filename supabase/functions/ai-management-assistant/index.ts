@@ -120,6 +120,31 @@ if(b.mode==="research"){
 }
 // Deterministic manager overview: only authenticated, RLS-visible counts; never send this cross-domain snapshot to Gemini.
 const normalized=q.normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه");
+// Deterministic manager-only analysis; never send named attendance to a model.
+if (m.role==="manager" && ["operations","players","training"].includes(persona) && /غاب|غياب|absen/i.test(normalized) && /متتالي|consecutive/i.test(normalized) && /ثلاث|3|٣|three/i.test(normalized)) {
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bahrain",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const [p,t,a,f]=await Promise.all([
+ sb.from("players").select("id,name,team_id").limit(1000),
+ sb.from("trainings").select("id,team_id,session_date,status").lte("session_date",today).limit(1000),
+ sb.from("attendance").select("player_id,training_id,session_date,status").limit(1000),
+ sb.from("teams").select("id,age_group,name").limit(1000)]);
+ if([p,t,a,f].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const lines:string[]=[];
+ for(const player of p.data!){
+  const sessions=t.data!.filter(x=>x.team_id===player.team_id && !["cancelled","canceled"].includes(x.status)).sort((x,y)=>String(x.session_date).localeCompare(String(y.session_date))||String(x.id).localeCompare(String(y.id)));
+  let run:string[]=[];let found:string[][]=[];
+  for(const session of sessions){
+   const records=a.data!.filter(x=>x.player_id===player.id&&x.training_id===session.id&&x.session_date===session.session_date);
+   if(records.length===1&&records[0].status==="absent"){run.push(session.session_date);}
+   else {if(run.length>=3)found.push(run);run=[];}
+  }
+  if(run.length>=3)found.push(run);
+  const team=f.data!.find(x=>x.id===player.team_id);
+  for(const dates of found)lines.push(player.name+" | "+(team?.age_group||team?.name||"—")+" | "+dates.join("، "));
+ }
+ const reply=lang==="ar"?(lines.length?"حالات الغياب المسجل لثلاث حصص متتالية أو أكثر:\n"+lines.join("\n"):"لا توجد حالات غياب مسجل لثلاث حصص متتالية ضمن السجلات المتاحة.")+"\nالتحليل للحصص الماضية في الفريق الحالي؛ الحصة دون سجل مؤكد تقطع التسلسل.":(lines.length?"Recorded consecutive absences:\n"+lines.join("\n"):"No three consecutive recorded absences found.")+"\nCurrent team only; missing records break the sequence.";
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const overview=/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(normalized);
 // Manager-only directory questions: return authorized records locally, not through Gemini.
 const directoryQuestion=/(?:فئ[هةا]|فئات|فرق|فريق|مدرب|طاقم|موظف|age groups?|categor(?:y|ies)|teams?|coach|staff|employee)/i.test(normalized);
