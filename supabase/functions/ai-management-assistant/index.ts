@@ -145,6 +145,27 @@ if (m.role==="manager" && ["operations","players","training"].includes(persona) 
  const reply=lang==="ar"?(lines.length?"حالات الغياب المسجل لثلاث حصص متتالية أو أكثر:\n"+lines.join("\n"):"لا توجد حالات غياب مسجل لثلاث حصص متتالية ضمن السجلات المتاحة.")+"\nالتحليل للحصص الماضية في الفريق الحالي؛ الحصة دون سجل مؤكد تقطع التسلسل.":(lines.length?"Recorded consecutive absences:\n"+lines.join("\n"):"No three consecutive recorded absences found.")+"\nCurrent team only; missing records break the sequence.";
  return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
 }
+// Manager monthly evaluation coverage, computed locally under caller RLS.
+if(m.role==="manager" && /مدرب|coach/i.test(normalized) && /تقييم|evaluation/i.test(normalized) && /شهر|month/i.test(normalized)){
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bahrain",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const [p,t,e,c]=await Promise.all([
+ sb.from("players").select("id,team_id,position").eq("status","active").limit(1000),
+ sb.from("teams").select("id,age_group,name,coach_id,goalkeeper_coach_id").limit(1000),
+ sb.from("player_evaluations").select("player_id,team_id,coach_id,status,evaluation_type").eq("period_type","monthly").gte("evaluation_date",today.slice(0,7)+"-01").lte("evaluation_date",today).limit(1000),
+ sb.from("staff").select("id,name,status").eq("status","active").limit(1000)]);
+ if([p,t,e,c].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const lines:string[]=[];
+ for(const team of t.data!){
+ for(const [coachId,kind] of [[team.coach_id,"outfield"],[team.goalkeeper_coach_id,"goalkeeper"]]){
+ const coach=c.data!.find(x=>x.id===coachId);if(!coach)continue;
+ const roster=p.data!.filter(x=>x.team_id===team.id&&(kind==="outfield"||x.position==="goalkeeper"));
+ let published=0,draft=0;
+ for(const player of roster){const rows=e.data!.filter(x=>x.player_id===player.id&&x.team_id===team.id&&x.coach_id===coachId&&x.evaluation_type===kind);if(rows.some(x=>x.status==="published"))published++;else if(rows.some(x=>x.status==="draft"))draft++;}
+ if(roster.length>published)lines.push(lang==="ar"?coach.name+" | "+(team.age_group||team.name)+" | "+(kind==="goalkeeper"?"حراس":"فريق")+" | غير مكتمل: "+(roster.length-published)+"، مسودة: "+draft+"، دون تقييم: "+(roster.length-published-draft)+"، منشور: "+published+"/"+roster.length:coach.name+" | "+(team.age_group||team.name)+" | "+kind+" | incomplete: "+(roster.length-published)+", drafts: "+draft+", missing: "+(roster.length-published-draft)+", published: "+published+"/"+roster.length);
+ }}
+ const reply=(lang==="ar"?"متابعة التقييمات الشهرية للفئات الحالية حتى "+today+" (التقييم المنشور فقط مكتمل):\n":"Monthly evaluation coverage as of "+today+" (published only counts as complete):\n")+(lines.join("\n")||(lang==="ar"?"لا توجد تقييمات غير مكتملة ضمن التكليفات الحالية.":"No incomplete evaluations in current assignments."));
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const overview=/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(normalized);
 // Manager-only directory questions: return authorized records locally, not through Gemini.
 const directoryQuestion=/(?:فئ[هةا]|فئات|فرق|فريق|مدرب|طاقم|موظف|age groups?|categor(?:y|ies)|teams?|coach|staff|employee)/i.test(normalized);
