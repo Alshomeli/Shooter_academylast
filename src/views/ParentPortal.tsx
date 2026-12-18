@@ -19,8 +19,7 @@ import { siblingPaymentGroups } from '@/lib/family-payment-groups';
 import { canSubmitNewFamilyReceipt, familyPaymentsEnabled, getClaimedFamilySubscriptionIds } from '@/lib/family-receipt-queue';
 import { submitFamilyReceiptForReview, resubmitFamilyReceiptForReview } from '@/lib/family-receipt-upload';
 import { tr } from '@/lib/i18n';
-import { uploadPlayerFile, UploadError } from '@/lib/uploads';
-import { uploadErrorCopy } from '@/lib/upload-copy';
+import { uploadPlayerFile } from '@/lib/uploads';
 import { Home, Users, Upload, Shield, Sun, Moon, Trophy } from 'lucide-react';
 
 import { handleAcademyLogoError, navigationLogo } from '@/lib/branding';
