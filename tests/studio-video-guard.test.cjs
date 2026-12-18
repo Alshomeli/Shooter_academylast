@@ -1,0 +1,45 @@
+const { PGlite } = require(process.env.PGLITE_PATH || '@electric-sql/pglite');
+const { readFile } = require('node:fs/promises');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const id='10000000-0000-4000-8000-000000000001', obj='20000000-0000-4000-8000-000000000001';
+test('publication validation is private, opt-in, and tied to the current draft and storage version',async()=>{
+  const db=new PGlite();
+  try {
+    await db.exec(`create schema internal; create schema storage;
+      create role anon; create role authenticated; create role service_role;
+      create table public.academy_content_drafts(id uuid primary key,kind text,payload jsonb,sort_order int,version int,archived_at timestamptz);
+      create table public.academy_content_public(id uuid primary key,kind text,payload jsonb,sort_order int);
+      create table storage.objects(id uuid primary key,bucket_id text,name text,version text);
+      grant usage on schema storage to authenticated;
+      grant select,update,delete on storage.objects to authenticated;
+      alter table storage.objects enable row level security;
+      create policy test_existing on storage.objects for all to authenticated using(true) with check(true);`);
+    await db.exec(await readFile(process.env.STUDIO_GUARD_SQL || require('node:path').join(__dirname,'../supabase/migrations/20261218060600_studio_video_verification_guard.sql'),'utf8'));
+    await db.query("insert into public.academy_content_drafts values($1,'video','{\"video_path\":\"qa.mp4\"}',0,1,null)",[id]);
+    await db.query("insert into storage.objects values($1,'academy-content','qa.mp4','original')",[obj]);
+    const publish=()=>db.query("insert into public.academy_content_public select id,kind,payload,sort_order from public.academy_content_drafts where id=$1 on conflict(id) do update set payload=excluded.payload, sort_order=excluded.sort_order",[id]);
+    const record=(version, fileVersion, ms)=>db.query("select public.record_studio_video_verification($1,$2,$3,$4,$5) as recorded",[id,version,obj,fileVersion,ms]);
+    await publish();
+    await db.exec("update internal.studio_video_enforcement set enabled=true");
+    await assert.rejects(publish(),/must pass server verification/);
+    assert.equal((await record(1,'original',45001)).rows[0].recorded,false);
+    await db.exec('set role authenticated');
+    await assert.rejects(record(1,'original',45000),/permission denied/);
+    const denied=await db.query("update storage.objects set version='edited' where id=$1 returning id",[obj]); assert.equal(denied.rows.length,0);
+    const deniedDelete=await db.query("delete from storage.objects where id=$1 returning id",[obj]); assert.equal(deniedDelete.rows.length,0);
+    await db.exec('reset role; set role service_role');
+    assert.equal((await record(1,'original',45000)).rows[0].recorded,true);
+    await db.exec('reset role');
+    await publish();
+    await db.query("update public.academy_content_drafts set version=2 where id=$1",[id]);
+    await assert.rejects(publish(),/must pass server verification/);
+    await db.query("update storage.objects set version='new' where id=$1",[obj]);
+    assert.equal((await record(2,'original',3000)).rows[0].recorded,false);
+    assert.equal((await record(2,'new',3000)).rows[0].recorded,true);
+    await publish();
+    await db.query("delete from public.academy_content_public where id=$1",[id]);
+    await db.query("update public.academy_content_drafts set payload='{\"video\":\"/home/example.mp4\"}',version=3 where id=$1",[id]);
+    await publish();
+  } finally { await db.close(); }
+});

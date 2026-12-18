@@ -1,6 +1,6 @@
 # Studio video: server verification before publishing
 
-Status: design plus isolated media-probe proof only. No app, database, storage, or production behavior change.
+Status: staging-only operator worker and opt-in database gate implemented in this draft. Not installed on production. End-to-end integration and activation are pending.
 
 - Keep the private `academy-content` bucket and its 20 MiB limit. Keep the browser check for immediate feedback. Do not use browser-reported duration as proof.
 - Only an authorized manager can start verification. Process only an existing, server-resolved object in the private bucket, never a caller-supplied URL. Use a size-bounded local copy and an isolated, network-disabled, patched media worker with time and resource limits; fail closed on missing/unreadable media. Reject audio-only collateral and unknown or nonpositive duration. Do not trust container duration alone for enforcement: establish the timeline from a validated media output or checked packet/track timelines, including all playable tracks.
@@ -8,3 +8,10 @@ Status: design plus isolated media-probe proof only. No app, database, storage, 
 - Rollout: test the worker and publication gate together in Shooter test first, including manager-only access, unchanged legacy link, changed objects/drafts, failed verification, timeout, and unpublish/rollback. Do not deploy or migrate on production from this draft. Choose the supported execution environment before wiring the worker.
 
 Local prototype evidence (synthetic MP4s only): 3 s and 45 s accepted; 46 s, audio-only MP4 and unreadable input rejected. This proved fixture-level media probing, not production authorization, upload, or publishing. Reference: [FFprobe documentation](https://ffmpeg.org/ffprobe.html).
+
+## Staging worker and enablement
+
+- The worker is an operator command, not a public endpoint. It only resolves existing drafts and MP4 objects in Shooter test, downloads bounded bytes from private Storage, and verifies media in the existing Docker worker with no network. The database rechecks both versions before any attestation is recorded. Browser roles cannot attest.
+- Build the reviewed worker image with `docker build -f tests/fixtures/studio-video-container/Dockerfile -t local-studio-video-proof .`. After installing the migration on Shooter test with enforcement still disabled, a privileged staging runner can execute `node scripts/studio-video-verification.mjs <saved-draft-uuid>`, with its test-only key provided out-of-band as `SHOOTER_TEST_STUDIO_VERIFIER_KEY`. Never place the key in the browser, command arguments, or CI logs. Do not use a production key.
+- The manager UI currently saves once more before publishing, which increments the draft version. Do not enable the gate until the publish flow can reuse an unchanged saved, verified draft and display the verdict or request re-verification after edits. Verify a staging upload → probe → publish → unpublish round trip first. The flag must remain off until then. Authenticated Storage cannot replace or remove existing MP4 objects in place; uploaded replacements use new paths. Trusted maintenance must use a new path too.
+- Rollback: keep or set staging enforcement to disabled. Revert the migration through a reviewed rollback only; do not edit an existing published video or change the bucket’s visibility.

@@ -8,6 +8,10 @@ on:
       - 'tests/studio-video-*-prototype.cjs'
       - 'tests/studio-video-storage-prototype.mjs'
       - 'tests/fixtures/studio-video-container/**'
+      - 'tests/studio-video-guard.test.cjs'
+      - 'tests/studio-video-verification.test.mjs'
+      - 'scripts/studio-video-verification.mjs'
+      - 'supabase/migrations/20261218060600_studio_video_verification_guard.sql'
   workflow_dispatch:
 
 permissions:
@@ -36,6 +40,7 @@ jobs:
         run: |
           node tests/studio-video-attestation-prototype.cjs
           node tests/studio-video-worker-integration-prototype.cjs
+          node --test tests/studio-video-guard.test.cjs tests/studio-video-verification.test.mjs
 
   disposable-storage:
     runs-on: ubuntu-24.04
