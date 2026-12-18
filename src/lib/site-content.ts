@@ -83,10 +83,11 @@ export { validateContentFile };
 
 export async function uploadContentFile(file: File, video: boolean) {
   await validateContentFile(file,video);
-  const extension = ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4'} as Record<string,string>)[file.type];
+  const contentType = video ? 'video/mp4' : file.type;
+  const extension = ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4'} as Record<string,string>)[contentType];
   const path = `${crypto.randomUUID()}.${extension}`;
   const body = video ? file : await optimizeStudioImage(file);
-  const { error } = await supabase.storage.from(bucket).upload(path, body, { contentType: file.type, upsert: false });
+  const { error } = await supabase.storage.from(bucket).upload(path, body, { contentType, upsert: false });
   if(error) throw error;
   return path;
 }

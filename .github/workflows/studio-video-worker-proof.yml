@@ -1,0 +1,119 @@
+name: Studio video offline proof
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/studio-video-worker-proof.yml'
+      - 'tests/fixtures/studio-video-*-prototype.*'
+      - 'tests/studio-video-*-prototype.cjs'
+      - 'tests/studio-video-storage-prototype.mjs'
+      - 'tests/studio-video-storage-integration.mjs'
+      - 'tests/fixtures/studio-video-container/**'
+      - 'tests/studio-video-guard.test.cjs'
+      - 'tests/studio-video-saved-draft.test.mjs'
+      - 'src/lib/content-review.ts'
+      - 'src/views/SiteContent.tsx'
+      - 'src/lib/studio-media.ts'
+      - 'src/lib/site-content.ts'
+      - 'tests/studio-video-mime.test.mjs'
+      - 'tests/studio-video-verification.test.mjs'
+      - 'scripts/studio-video-verification.mjs'
+      - 'supabase/migrations/20261218060600_studio_video_verification_guard.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-video:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check local media tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check publication and worker in disposable local databases
+        run: |
+          node tests/studio-video-attestation-prototype.cjs
+          node tests/studio-video-worker-integration-prototype.cjs
+          node --test tests/studio-video-guard.test.cjs tests/studio-video-verification.test.mjs tests/studio-video-saved-draft.test.mjs tests/studio-video-mime.test.mjs
+
+  disposable-storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install test tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg postgresql-client
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Start disposable Supabase, never a linked project
+        run: |
+          test ! -f supabase/.temp/project-ref
+          npx --yes supabase@2 start -x studio,imgproxy,inbucket,edge-runtime,realtime,logflare,vector,supavisor,postgres-meta
+      - name: Build isolated verifier image
+        run: docker build -f tests/fixtures/studio-video-container/Dockerfile -t local-studio-video-proof .
+      - name: Verify private upload and publication guard
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync, spawnSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          const raw=execFileSync('npx',['--yes','supabase@2','status','-o','env'],{encoding:'utf8'});
+          const env=Object.fromEntries(raw.split('\n').filter(l=>/^[A-Z_]+=/.test(l)).map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1).trim().replace(/^"|"$/g,'')]));
+          assert.match(env.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/);
+          assert.ok(env.ANON_KEY || env.PUBLISHABLE_KEY);
+          assert.ok(env.SERVICE_ROLE_KEY || env.SECRET_KEY);
+          const run=spawnSync(process.execPath,['tests/studio-video-storage-integration.mjs'],{stdio:'inherit',env:{PATH:process.env.PATH,STUDIO_LOCAL_API:'http://127.0.0.1:54321',STUDIO_LOCAL_ANON:env.ANON_KEY||env.PUBLISHABLE_KEY,STUDIO_LOCAL_ADMIN:env.SERVICE_ROLE_KEY||env.SECRET_KEY}});
+          process.exitCode=run.status ?? 1;
+          JS
+      - name: Remove disposable services and synthetic data
+        if: always()
+        run: npx --yes supabase@2 stop --no-backup || true
+
+  no-network-worker-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build throwaway worker container
+        run: docker build -f tests/fixtures/studio-video-container/Dockerfile -t local-studio-video-proof .
+      - name: Verify worker accepts valid synthetic video and rejects an overlong one
+        shell: bash
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update; sudo apt-get install -y --no-install-recommends ffmpeg; }
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          for sec in 45 46; do
+            ffmpeg -nostdin -v error -f lavfi -i 'color=c=navy:s=32x32:r=10' -t "$sec" -c:v libx264 -pix_fmt yuv420p "$tmp/$sec.mp4"
+          done
+          run_probe() {
+            timeout 15s docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --memory 256m --cpus 1 --pids-limit 32 --cap-drop ALL --security-opt no-new-privileges local-studio-video-proof
+          }
+          run_probe < "$tmp/45.mp4" | grep -Fx '{"ok":true,"durationMs":45000}'
+          status=0
+          run_probe < "$tmp/46.mp4" > "$tmp/rejected.json" || status=$?
+          test "$status" -eq 1
+          grep -Fx '{"ok":false,"code":"video_not_verified"}' "$tmp/rejected.json"

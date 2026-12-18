@@ -37,15 +37,24 @@ export async function validateContentFile(
   video: boolean,
   readDuration: (file: File) => Promise<number> = readStudioVideoDuration,
 ) {
-  const allowed = video ? ['video/mp4'] : ['image/jpeg', 'image/png', 'image/webp'];
-  if (!allowed.includes(file.type) || file.size <= 0 || file.size > (video ? 20 : 5) * MiB) {
-    throw new Error(video ? 'اختر فيديو MP4 بحجم أقصى 20 ميجابايت.' : 'اختر صورة JPG أو PNG أو WebP بحجم أقصى 5 ميجابايت.');
+  const type = file.type.toLowerCase();
+  if (video) {
+    if (file.size <= 0) throw new Error('ملف الفيديو فارغ.');
+    if (file.size > 20 * MiB) throw new Error('حجم الفيديو يتجاوز 20 ميغابايت.');
+    // Some mobile file pickers return a generic MIME type for real MP4s.
+    // Generic files still need an MP4 signature and playable video metadata.
+    if (type !== 'video/mp4' && type !== '' && type !== 'application/octet-stream') {
+      throw new Error('صيغة الفيديو غير مدعومة. اختر ملف MP4.');
+    }
+  } else if (!['image/jpeg', 'image/png', 'image/webp'].includes(type) || file.size <= 0 || file.size > 5 * MiB) {
+    throw new Error('اختر صورة JPG أو PNG أو WebP بحجم أقصى 5 ميجابايت.');
   }
   const bytes = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
-  const valid = file.type === 'image/jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
-    : file.type === 'image/png' ? [137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n)
-    : file.type === 'image/webp' ? ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP' : ascii(4, 8) === 'ftyp';
+  const valid = video ? ascii(4, 8) === 'ftyp'
+    : type === 'image/jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
+    : type === 'image/png' ? [137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n)
+    : type === 'image/webp' && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP';
   if (!valid) throw new Error('محتوى الملف لا يطابق نوعه.');
   if (!video) return;
 

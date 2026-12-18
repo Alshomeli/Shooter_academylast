@@ -7,7 +7,7 @@ import { askManagementAI } from '@/lib/ai-assistant';
 import type { Lang, Role, Staff } from '@/types';
 import { publishContent, readContentHistory, readManagerContent, resolveContentMedia, saveContent, setContentArchived, uploadContentFile, type ContentItem, type ContentKind, type ContentRevision } from '@/lib/site-content';
 import { featuredImageStyle, featuredPlayerValidationError } from '@/lib/featured-player';
-import { hasReviewedCurrentDraft } from '@/lib/content-review';
+import { hasReviewedCurrentDraft, isSavedVideoDraft } from '@/lib/content-review';
 import { programImages } from '@/data/public-academy';
 import '../academy-home.css';
 
@@ -476,7 +476,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
         <div className="flex flex-wrap gap-2">
           <button className={button} disabled={busy} onClick={()=>void run(async()=>{await save();setMessage('تم حفظ المسودة.');})}><Save size={16}/>حفظ مسودة</button>
           <button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{const resolved=await resolveContentMedia([selected]);if(selected.kind==='contact'&&(selected.payload.featured_image_path||selected.payload.featured_image)&&!resolved[0]?.payload.featured_image) throw new Error('تعذّر تحميل صورة لاعب الشهر للمعاينة. تأكد من صلاحيات الملف قبل النشر.');setPreview(resolved[0]);})}><Eye size={16}/>معاينة</button>
-          <button className={button} disabled={busy||!canPublish} title={canPublish?'نشر النسخة التي عاينتها':'راجع النسخة الحالية بزر معاينة أولًا'} onClick={()=>void run(async()=>{if(!hasReviewedCurrentDraft(selected,preview)) throw new Error('افتح المعاينة للنسخة الحالية قبل النشر.');if(selected.kind==='contact'){const issue=featuredPlayerValidationError(selected.payload);if(issue) throw new Error(issue);}const saved=await save();await publishContent(saved!,true);await reload();setSelected(null);setPreview(null);setMessage('تم نشر المحتوى على الصفحة العامة.');})}>نشر بعد المعاينة</button>
+          <button className={button} disabled={busy||!canPublish} title={canPublish?'نشر النسخة التي عاينتها':'راجع النسخة الحالية بزر معاينة أولًا'} onClick={()=>void run(async()=>{if(!hasReviewedCurrentDraft(selected,preview)) throw new Error('افتح المعاينة للنسخة الحالية قبل النشر.');if(selected.kind==='contact'){const issue=featuredPlayerValidationError(selected.payload);if(issue) throw new Error(issue);}const uploadedVideo=selected.kind==='video'&&!!selected.payload.video_path?.trim();let draft=selected;if(uploadedVideo){if(isNew||!isSavedVideoDraft(selected,items.find(item=>item.id===selected.id)))throw new Error(ar?'احفظ مسودة الفيديو أولًا، ثم عاين النسخة المحفوظة قبل النشر.':'Save the video draft and preview the saved version before publishing.');}else{draft=(await save())!;}await publishContent(draft,true);await reload();setSelected(null);setPreview(null);setMessage('تم نشر المحتوى على الصفحة العامة.');})}>نشر بعد المعاينة</button>
           {!isNew&&kind!=='contact'&&published.some(p=>p.id===selected.id)&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{await publishContent(selected,false);await reload();setSelected(null);setMessage('تم إخفاء المحتوى؛ المسودة محفوظة.');})}>إخفاء</button>}
           {!isNew&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{setHistory(await readContentHistory(selected.id));setShowHistory(true);})}><History size={16}/>سجل النسخ</button>}
         </div>
