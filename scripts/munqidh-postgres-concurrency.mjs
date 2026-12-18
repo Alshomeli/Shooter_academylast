@@ -64,10 +64,23 @@ function session(name) {
   result(){const line=output.split(/\r?\n/).find(x=>x.startsWith('RESULT:'));assert.ok(line,output);return line.slice(7)},
   finish(){child.stdin.end()},
   kill(){if(!done)child.kill()},
+  async failed(pattern){for(let i=0;i<200;i++){if(done){assert.notEqual(code,0,error);assert.match(error,pattern);return}await sleep(50)}throw Error(name+' did not fail')},
   async closed(){for(let i=0;i<200;i++){if(done){assert.equal(code,0,error);return}await sleep(50)}throw Error(name+' did not exit')}
  };
 }
 const setupActor="begin; set local role authenticated; select set_config('test.uid','"+uid+"',true);";
+async function assertBlocked(label){
+ let blocked=false;
+ for(let i=0;i<50;i++){
+  blocked=sync(`select exists(select from pg_stat_activity s
+    join pg_stat_activity f on f.pid=any(pg_blocking_pids(s.pid))
+    where s.application_name='munq-second' and f.application_name='munq-first'
+    and s.pid<>f.pid and s.wait_event_type='Lock');`)==='t';
+  if(blocked)break;
+  await sleep(100);
+ }
+ assert.ok(blocked,label+': second connection must actually block on first');
+}
 async function parallel(label, expression, rollback=false) {
  const first=session('munq-first'), second=session('munq-second');
  try{
@@ -75,16 +88,7 @@ async function parallel(label, expression, rollback=false) {
   await first.wait('FIRST_READY');
   second.send(setupActor+" select 'SECOND_STARTED'; select 'RESULT:'||("+expression+")::text; commit; select 'SECOND_DONE';");
   await second.wait('SECOND_STARTED');
-  let blocked=false;
-  for(let i=0;i<50;i++){
-   blocked=sync(`select exists(select from pg_stat_activity s
-     join pg_stat_activity f on f.pid=any(pg_blocking_pids(s.pid))
-     where s.application_name='munq-second' and f.application_name='munq-first'
-     and s.pid<>f.pid and s.wait_event_type='Lock');`)==='t';
-   if(blocked)break;
-   await sleep(100);
-  }
-  assert.ok(blocked,label+': second connection must actually block on first');
+  await assertBlocked(label);
   first.send((rollback?'rollback':'commit')+"; select 'FIRST_DONE';");
   await first.wait('FIRST_DONE');
   await second.wait('SECOND_DONE');
@@ -116,3 +120,38 @@ for(const rollback of [false,true]){
  assert.equal(sync(`select count(*) from ai_action_requests where id='${req}' and status='executed' and executed_at is not null;`),'1');
 }
 console.log('PASS all four genuine two-session concurrency scenarios; exactly one committed business effect each.');
+
+// Reproduce the previous authorization race, then prove the replacement blocks it.
+async function roleRevocation(expectDenied){
+ const target=expectDenied?'00000000-0000-4000-8000-000000000014':'00000000-0000-4000-8000-000000000013';
+ const req=sync(`insert into ai_action_requests(user_id,operation,payload) values('${uid}','approve_registration',jsonb_build_object('applicationId','${target}')) returning id;`);
+ const first=session('munq-first'), second=session('munq-second');
+ try{
+  first.send(`begin; select id from public.ai_action_requests where id='${req}' for update; select 'FIRST_READY';`);
+  await first.wait('FIRST_READY');
+  second.send(setupActor+` select 'SECOND_STARTED'; select 'RESULT:'||public.execute_ai_action_v2('${req}',true)::text; commit; select 'SECOND_DONE';`);
+  await second.wait('SECOND_STARTED');
+  await assertBlocked('role revocation');
+  // In this isolated fixture the staff revocation commits while the action row stays locked.
+  sync(`update public.staff set status='inactive' where user_id='${uid}';`);
+  first.send("commit; select 'FIRST_DONE';");await first.wait('FIRST_DONE');
+  first.finish();await first.closed();
+  if(expectDenied){
+   second.finish();await second.failed(/Active staff required/);
+   assert.equal(sync(`select count(*) from business_effects where id='${target}';`),'0');
+   assert.equal(sync(`select status from ai_action_requests where id='${req}';`),'pending');
+   console.log('PASS role revocation while waiting — new RPC denied the action and committed no effect.');
+  }else{
+   await second.wait('SECOND_DONE');second.finish();await second.closed();
+   assert.equal(JSON.parse(second.result()).status,'executed');
+   assert.equal(sync(`select count(*) from business_effects where id='${target}';`),'1');
+   console.log('REPRODUCED previous stale-role authorization on isolated fixture.');
+  }
+ }finally{
+  first.kill();second.kill();
+  sync(`update public.staff set status='active' where user_id='${uid}';`);
+ }
+}
+await roleRevocation(false);
+sync(readFileSync(new URL('../supabase/migrations/20261218022843_munqidh_action_role_after_lock.sql',import.meta.url),'utf8'));
+await roleRevocation(true);

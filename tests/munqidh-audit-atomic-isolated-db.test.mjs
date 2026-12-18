@@ -25,6 +25,7 @@ test('MUN-009 atomic commit, replay, authorization, rollback and legacy uncertai
  create function public.create_subscription_entry(text,text,date) returns jsonb language sql as $$select '{}'::jsonb$$;
  `);
  await db.exec(source.slice(source.indexOf('-- MUN-009:')));
+ await db.exec(await readFile(new URL('../supabase/migrations/20261218022843_munqidh_action_role_after_lock.sql',import.meta.url),'utf8'));
  const make=async(owner=user,status='pending',payloadId=user)=> (await db.query("insert into ai_action_requests(user_id,operation,payload,status) values($1,'approve_registration',jsonb_build_object('applicationId',$2::text),$3) returning id",[owner,payloadId,status])).rows[0].id;
  const setActor=async(id)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[id]);await db.exec('set role authenticated')};
  const run=async(id,confirm=true)=>(await db.query('select public.execute_ai_action_v2($1,$2) result',[id,confirm])).rows[0].result;
