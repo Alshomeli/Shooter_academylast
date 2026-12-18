@@ -1,0 +1,78 @@
+name: Munqidh dashboard finance browser QA
+on:
+  push:
+    branches: [qa/munqidh-dashboard-finance-199]
+    paths: ['.github/workflows/qa-munqidh-dashboard-finance-199.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/qa/munqidh-dashboard-finance-199'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Verify the real widget in Chromium without hosted requests
+        env:
+          VITE_SUPABASE_URL: http://127.0.0.1:4173
+          VITE_SUPABASE_ANON_KEY: non-secret-disposable-fixture
+        run: |
+          cat > qa-contextual-finance.html <<'HTML'
+          <!doctype html><html lang="ar" dir="rtl"><div id="root"></div><script type="module" src="/qa-contextual-finance.tsx"></script></html>
+          HTML
+          cat > qa-contextual-finance.tsx <<'TSX'
+          import React from 'react';
+          import { createRoot } from 'react-dom/client';
+          import { ContextualShooterAI } from './src/components/ContextualShooterAI';
+          const role = new URLSearchParams(location.search).get('role') === 'coach' ? 'coach' : 'manager';
+          createRoot(document.getElementById('root')!).render(<ContextualShooterAI page="dashboard" role={role} lang="ar" />);
+          TSX
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4173 --strictPort > /tmp/qa-munqidh-vite.log 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+          for n in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/qa-contextual-finance.html >/dev/null 2>&1 && break; sleep 1; done
+          cat > qa-contextual-finance.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import { chromium } from 'playwright';
+          const base = 'http://127.0.0.1:4173';
+          const question = 'كم عدد اللاعبين النشطين وكم عدد الاشتراكات المستحقة وإجماليها؟';
+          const browser = await chromium.launch({headless:true});
+          try {
+            for (const c of [
+              {role:'manager',question,persona:'financial',reply:'41 لاعبًا نشطًا، و40 اشتراكًا مستحقًا بقيمة 1000 د.ب.'},
+              {role:'coach',question,persona:'players',reply:'الملخص التدريبي فقط.'},
+              {role:'manager',question:'لخّص تقييمات اللاعبين',persona:'players',reply:'ملخص التقييمات فقط.'}
+            ]) {
+              const page = await browser.newPage();
+              const observed = [];
+              await page.route('**/*', async route => {
+                const url = new URL(route.request().url());
+                if (url.origin !== base) return route.abort();
+                if (url.pathname === '/functions/v1/ai-management-assistant') {
+                  observed.push(route.request().postDataJSON());
+                  return route.fulfill({json:{provider:'synthetic-mock',reply:c.reply}});
+                }
+                return route.continue();
+              });
+              await page.goto(base+'/qa-contextual-finance.html?role='+c.role);
+              await page.getByRole('button',{name:'مساعد شوتر الذكي',exact:true}).click();
+              const input=page.getByRole('textbox',{name:'سؤال للمساعد'});
+              await input.fill(c.question);
+              await input.press('Enter');
+              await page.getByText(c.reply,{exact:true}).waitFor({timeout:12000});
+              assert.equal(observed.length,1);
+              assert.deepEqual(observed[0],{persona:c.persona,question:c.question,lang:'ar',mode:'internal'});
+              console.log('PASS contextual dashboard role='+c.role+' persona='+c.persona);
+              await page.close();
+            }
+          } finally { await browser.close(); }
+          JS
+          node qa-contextual-finance.mjs
