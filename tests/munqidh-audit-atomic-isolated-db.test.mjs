@@ -41,6 +41,23 @@ test('MUN-009 atomic commit, replay, authorization, rollback and legacy uncertai
  const legacy=await make(user,'executing',other), copy=await make(user,'pending',other);
  await setActor(user);assert.equal((await run(legacy)).error,'execution_outcome_uncertain');
  assert.equal((await run(copy)).error,'execution_outcome_uncertain');assert.equal(await count(),2);
+ // Expired confirmations and changed staff access must never apply a business effect.
+ const expired=await make();
+ await db.query("update ai_action_requests set expires_at=now()-interval '1 second' where id=$1",[expired]);
+ await setActor(user);
+ const expiredResult=await run(expired);
+ assert.equal(expiredResult.status,'expired');
+ assert.equal(expiredResult.error,'action_expired');
+ assert.equal(await count(),2);
+ assert.equal((await db.query('select status from ai_action_requests where id=$1',[expired])).rows[0].status,'expired');
+
+ const afterRevocation=await make();
+ await db.query("update staff set status='inactive' where user_id=$1",[user]);
+ await setActor(user);
+ await assert.rejects(run(afterRevocation),/Active staff required/);
+ await assert.rejects(run(a),/Active staff required/);
+ assert.equal(await count(),2);
+ assert.equal((await db.query('select status from ai_action_requests where id=$1',[afterRevocation])).rows[0].status,'pending');
  const denied=await make(coach);await setActor(coach);await assert.rejects(run(denied),/Insufficient role/);assert.equal(await count(),2);
  assert.equal((await db.query("select has_function_privilege('anon','public.execute_ai_action_v2(uuid,boolean)','execute') allowed")).rows[0].allowed,false);
  }finally{await db.close();}
