@@ -6,6 +6,8 @@ type Persona="financial"|"operations"|"documents"|"communication"|"players"|"tra
 const ALLOWED=new Set<Persona>(["financial","operations","documents","communication","players","training","matches","scout"]);
 const roles:Record<Persona,string[]>={financial:["manager","accountant"],operations:["manager","receptionist"],documents:["manager","receptionist"],communication:["manager","receptionist"],players:["manager","coach"],scout:["manager","coach"],training:["manager","coach"],matches:["manager","coach"]};
 const ALLOWED_ORIGINS=new Set(["https://shooter.academy","https://www.shooter.academy","https://shooter-academy-new-1vvk.bolt.host","http://localhost:5173","http://127.0.0.1:5173"]);
+// Allow this exact preview only in the isolated Shooter test project.
+if (Deno.env.get("SUPABASE_URL") === "https://isqsnmtfdsmokbzvktkc.supabase.co") ALLOWED_ORIGINS.add("https://shooter-studio-test-189.mohameedalshom719679.chatgpt.site");
 const cors=(o:string|null)=>({"Access-Control-Allow-Origin":o&&ALLOWED_ORIGINS.has(o)?o:"https://shooter.academy","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"});
 const json=(d:unknown,s:number,o:string|null)=>new Response(JSON.stringify(d),{status:s,headers:{...cors(o),"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 function key(){const raw=Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");if(raw){try{const p=JSON.parse(raw);const k=p.default||Object.values(p)[0];if(k)return String(k)}catch{}}const k=Deno.env.get("SUPABASE_ANON_KEY");if(!k)throw new Error("publishable_key_unavailable");return k}
