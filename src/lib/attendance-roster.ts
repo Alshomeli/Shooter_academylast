@@ -5,7 +5,7 @@ type RosterPlayer = { teamId: string; position: string };
 type Session = { id: string; teamId: string };
 type RecordLink = { sessionType: 'training' | 'match'; trainingId?: string; matchId?: string };
 
-export function isGoalkeeperPosition(position: string): boolean {
+function isGoalkeeperPosition(position: string): boolean {
   return ['حارس مرمى', 'حارس', 'goalkeeper', 'gk'].includes(position.trim().toLowerCase());
 }
 

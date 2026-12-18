@@ -226,23 +226,3 @@ export function SaveButton({ loading, children, disabled }: SaveButtonProps) {
     </button>
   );
 }
-
-/* ---------- Loading skeleton ---------- */
-
-export function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`animate-pulse bg-slate-200 dark:bg-slate-800 rounded-xl ${className}`} />;
-}
-
-export function SkeletonCards({ count = 4 }: { count?: number }) {
-  return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-      {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 shadow-sm">
-          <Skeleton className="h-3 w-20 mb-3" />
-          <Skeleton className="h-7 w-16 mb-2" />
-          <Skeleton className="h-2 w-24" />
-        </div>
-      ))}
-    </div>
-  );
-}
