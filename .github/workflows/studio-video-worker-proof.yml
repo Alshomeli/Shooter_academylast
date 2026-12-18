@@ -13,6 +13,9 @@ on:
       - 'tests/studio-video-saved-draft.test.mjs'
       - 'src/lib/content-review.ts'
       - 'src/views/SiteContent.tsx'
+      - 'src/lib/studio-media.ts'
+      - 'src/lib/site-content.ts'
+      - 'tests/studio-video-mime.test.mjs'
       - 'tests/studio-video-verification.test.mjs'
       - 'scripts/studio-video-verification.mjs'
       - 'supabase/migrations/20261218060600_studio_video_verification_guard.sql'
@@ -44,7 +47,7 @@ jobs:
         run: |
           node tests/studio-video-attestation-prototype.cjs
           node tests/studio-video-worker-integration-prototype.cjs
-          node --test tests/studio-video-guard.test.cjs tests/studio-video-verification.test.mjs tests/studio-video-saved-draft.test.mjs
+          node --test tests/studio-video-guard.test.cjs tests/studio-video-verification.test.mjs tests/studio-video-saved-draft.test.mjs tests/studio-video-mime.test.mjs
 
   disposable-storage:
     runs-on: ubuntu-24.04
