@@ -41,16 +41,11 @@ async function getCallerId(req: Request): Promise<string | null> {
 async function getFileActor(admin: SupabaseClient, userId: string): Promise<FileActor | null> {
   const { data, error } = await admin
     .from("staff")
-    .select("id,role,status,coach_kind")
+    .select("id,role,status")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw error;
-  if (data) return { id: data.id, role: data.role, status: data.status, coachKind: data.coach_kind };
-
-  const { data: parent, error: parentError } = await admin.from("parents")
-    .select("id,status").eq("user_id", userId).maybeSingle();
-  if (parentError) throw parentError;
-  return parent ? { id: parent.id, role: "parent", status: parent.status } : null;
+  return data ? { id: data.id, role: data.role, status: data.status } : null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -82,31 +77,12 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Authorization check failed" }, 500, origin);
   }
 
-  // Respect the caller's row policies, then check direct assignment separately.
-  // Read permission alone also includes assistants and goalkeeper coaches.
+  // Keep the document lookup subject to the authenticated manager's row policies.
   const caller = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: req.headers.get("Authorization")! } },
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const result = await deletePlayerDocument(payload?.documentId, actor, {
-    ownsFamilyUpload: async (document) => {
-      const { data, error } = await caller.rpc("my_family_uploads")
-        .select("document_id").eq("document_id", document.id)
-        .eq("player_id", document.player_id).eq("file_path", document.file_path).maybeSingle();
-      if (error) throw error;
-      return data?.document_id === document.id;
-    },
-    directCoachId: async (playerId) => {
-      const { data: player, error } = await caller.from("players")
-        .select("team_id").eq("id", playerId).is("archived_at", null).maybeSingle();
-      if (error) throw error;
-      if (!player?.team_id) return null;
-      const { data: team, error: teamError } = await caller.from("teams")
-        .select("coach_id").eq("id", player.team_id).eq("status", "active")
-        .eq("category_kind", "team").maybeSingle();
-      if (teamError) throw teamError;
-      return team?.coach_id ?? null;
-    },
     findDocument: async (documentId) => {
       const { data, error } = await caller
         .from("player_documents")
