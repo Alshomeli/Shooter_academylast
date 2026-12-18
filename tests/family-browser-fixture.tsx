@@ -11,7 +11,7 @@ const query=new URLSearchParams(location.search);
 const role=query.get('role')==='manager'?'manager':'parent';
 const ids=(query.get('ids')||'').split(',');
 const noop=()=>{},asyncNoop=async()=>{};
-function Demo(){
+export function Demo(){
  const [uid,setUid]=useState(''),[players,setPlayers]=useState<Player[]>([]),[subs,setSubs]=useState<Subscription[]>([]),[err,setErr]=useState('');
  const refresh=useCallback(async ()=>{
   const {data,error}=await supabase.auth.getUser();
