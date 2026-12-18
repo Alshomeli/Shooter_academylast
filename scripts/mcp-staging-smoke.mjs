@@ -132,7 +132,10 @@ async function runProfile({role,label,email,subject,secret},state){
   const visible=(await collect("search_players")).filter(r=>fixturePlayers.includes(r.id));
   assert(visible.length===permitted.length&&visible.every(r=>expectedSet.has(r.id)),role+" player fixture scope mismatch");
   const attendance=(await collect("list_attendance")).filter(r=>fixturePlayers.includes(r.player_id));
-  assert(attendance.length===permitted.length*3&&attendance.every(r=>expectedSet.has(r.player_id)),role+" attendance fixture scope mismatch");
+  // Shooter test baseline 2026-12-18: 13 synthetic attendance rows, not the old 120-row seed.
+  // Independently verified against the assigned-player RLS matrix; reject missing and cross-team rows.
+  const expectedAttendance={MANAGER:13,ACCOUNTANT:13,COACH:10,COACH_B:3,GOALKEEPER:6,ASSISTANT:10,RECEPTIONIST:13}[role];
+  assert(attendance.length===expectedAttendance&&attendance.every(r=>expectedSet.has(r.player_id)),role+" attendance fixture scope mismatch");
   if(allowed.includes("list_evaluations")){
     const expectedCount={MANAGER:20,COACH:9,COACH_B:11,GOALKEEPER:2,ASSISTANT:9}[role];
     const evaluations=(await collect("list_evaluations")).filter(r=>fixturePlayers.includes(r.player_id));
