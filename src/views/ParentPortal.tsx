@@ -8,7 +8,7 @@ import { PreplatformCoverage } from '@/components/PreplatformCoverage';
 import { PublicHomeLink } from '@/components/PublicHomeLink';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clipboard, CreditCard, FileText, FileUp, Instagram, LogOut, Plus, Printer, RefreshCw, Star, UserRound, CalendarCheck2, WalletCards } from 'lucide-react';
-import { Badge, ConfirmDialog, Modal } from '@/components/ui';
+import { Badge, Modal } from '@/components/ui';
 import { errorMessage, fetchMyApplications } from '@/lib/registration';
 import type { RegistrationApplication } from '@/types';
 import { planLabel } from '@/lib/i18n';
@@ -19,9 +19,8 @@ import { siblingPaymentGroups } from '@/lib/family-payment-groups';
 import { canSubmitNewFamilyReceipt, familyPaymentsEnabled, getClaimedFamilySubscriptionIds } from '@/lib/family-receipt-queue';
 import { submitFamilyReceiptForReview, resubmitFamilyReceiptForReview } from '@/lib/family-receipt-upload';
 import { tr } from '@/lib/i18n';
-import { deletePlayerFile, uploadPlayerFile, UploadError } from '@/lib/uploads';
-import { documentUploadCopy, uploadErrorCopy } from '@/lib/upload-copy';
-import { Trash2 } from 'lucide-react';
+import { uploadPlayerFile, UploadError } from '@/lib/uploads';
+import { uploadErrorCopy } from '@/lib/upload-copy';
 import { Home, Users, Upload, Shield, Sun, Moon, Trophy } from 'lucide-react';
 
 import { handleAcademyLogoError, navigationLogo } from '@/lib/branding';
@@ -54,7 +53,6 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   const [refundReceiptSub, setRefundReceiptSub] = useState<Subscription | null>(null);
   const [uploadCategory, setUploadCategory] = useState<'photo' | 'document' | null>(null);
   const [uploadPlayerId, setUploadPlayerId] = useState('');
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [fileError, setFileError] = useState('');
   const [attachment, setAttachment] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
@@ -310,8 +308,6 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
   const entryNoticeOpen = noticeLoaded && ready && !error && !entryNoticeDismissed
     && (needsRegistrationIntro || !!entryPayment);
   const selectedDocuments = selectedPlayer ? playerDocuments.filter(d=>d.playerId===selectedPlayer.id) : [];
-  const deleteFile = selectedDocuments.find(d => d.id === deleteId && d.canDeleteOwnUpload);
-  const fileCopy = documentUploadCopy(lang, deleteFile?.fileCategory ?? 'document');
   const startUpload = (category: 'photo' | 'document') => {
     if (!selectedPlayer) return;
     setUploadPlayerId(selectedPlayer.id);
@@ -347,18 +343,6 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       await refresh();
     } catch (e) { setError(errorMessage(e, ar)); }
     finally { setPaymentBusy(false); }
-  };
-  const removeAttachment = async () => {
-    if (!deleteFile || deleteFile.playerId !== selectedPlayer?.id) return;
-    setFileError('');
-    try {
-      await deletePlayerFile(deleteFile);
-      setPlayerDocuments(previous => previous.filter(d => d.id !== deleteFile.id));
-      if (deleteFile.fileCategory === 'photo') setPhotoUrls(previous => ({ ...previous, [deleteFile.playerId!]: '' }));
-      await load();
-    } catch (e) {
-      setFileError(uploadErrorCopy(e instanceof UploadError ? e.message : 'Delete error', lang));
-    }
   };
   const uploadAttachment = async () => {
     if (!attachment || !uploadCategory || !selectedPlayer || selectedPlayer.id !== uploadPlayerId || attachmentBusy) return;
@@ -484,7 +468,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
       {!players.length && <p className="text-slate-500">{text('ستظهر بيانات الأبناء هنا بعد اعتماد الطلب وربط الحساب.', 'Your children will appear here after the academy approves the application and links your account.')}</p>}
       {players.length > 0 && <div className="arena-player-layout">
         <aside className="arena-children space-y-3"><div className="flex items-center justify-between px-1"><span className="text-xs font-black text-slate-500">{text('اللاعبون', 'Players')}</span><span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-black text-slate-500 shadow-sm dark:bg-slate-900">{players.length}</span></div>
-          {players.map((player) => <button key={player.id} onClick={() => { setDeleteId(null); setFileError(''); setSelectedPlayerId(player.id); }} className={`group w-full text-start rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${selectedPlayer?.id === player.id ? 'border-brand-500 bg-brand-50 shadow-md shadow-brand-900/10 dark:bg-brand-950/20' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}`}>
+          {players.map((player) => <button key={player.id} onClick={() => { setFileError(''); setSelectedPlayerId(player.id); }} className={`group w-full text-start rounded-2xl border p-4 transition-all hover:-translate-y-0.5 hover:shadow-md ${selectedPlayer?.id === player.id ? 'border-brand-500 bg-brand-50 shadow-md shadow-brand-900/10 dark:bg-brand-950/20' : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'}`}>
             <div className="flex items-center gap-3"><div className="h-11 w-11 rounded-full bg-slate-100 dark:bg-slate-800 grid place-items-center overflow-hidden">{photoUrls[player.id]?<img src={photoUrls[player.id]} alt="" className="w-full h-full object-cover"/>:<UserRound className="h-5 w-5" />}</div><div><p className="font-black">{player.name}</p><p className="text-xs text-slate-500">#{player.jerseyNumber || '—'} · {player.position || text('لم يحدد المركز','Position pending')}</p></div></div>
           </button>)}
         </aside>
@@ -569,15 +553,8 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
                   <span className="font-bold break-all">{d.fileCategory === 'photo' && text('صورة اللاعب · ', 'Photo · ')}{d.fileName}</span>
                   <span className="text-brand-600 dark:text-brand-300 shrink-0">{text('عرض','View')}</span>
                 </button>
-                {d.canDeleteOwnUpload && <button type="button" onClick={() => setDeleteId(d.id)}
-                  className="inline-flex items-center gap-1 p-2 rounded-lg text-xs font-bold text-red-700 bg-red-50 dark:bg-red-950 dark:text-red-300">
-                  <Trash2 className="h-4 w-4" />{fileCopy.delete}
-                </button>}
               </div>
             ))}
-            <ConfirmDialog open={!!deleteFile} onClose={() => setDeleteId(null)} onConfirm={removeAttachment}
-              title={fileCopy.deleteTitle} message={fileCopy.deleteMessage(deleteFile?.fileName ?? '')}
-              confirmLabel={fileCopy.delete} cancelLabel={fileCopy.cancel} />
           </div>
 
           <div id="parent-attendance" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
