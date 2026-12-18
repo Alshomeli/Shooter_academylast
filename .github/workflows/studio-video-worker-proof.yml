@@ -7,6 +7,7 @@ on:
       - 'tests/fixtures/studio-video-*-prototype.*'
       - 'tests/studio-video-*-prototype.cjs'
       - 'tests/studio-video-storage-prototype.mjs'
+      - 'tests/studio-video-storage-integration.mjs'
       - 'tests/fixtures/studio-video-container/**'
       - 'tests/studio-video-guard.test.cjs'
       - 'tests/studio-video-saved-draft.test.mjs'
@@ -68,6 +69,8 @@ jobs:
         run: |
           test ! -f supabase/.temp/project-ref
           npx --yes supabase@2 start -x studio,imgproxy,inbucket,edge-runtime,realtime,logflare,vector,supavisor,postgres-meta
+      - name: Build isolated verifier image
+        run: docker build -f tests/fixtures/studio-video-container/Dockerfile -t local-studio-video-proof .
       - name: Verify private upload and publication guard
         run: |
           node --input-type=module <<'JS'
@@ -78,7 +81,7 @@ jobs:
           assert.match(env.API_URL,/^http:\/\/(127\.0\.0\.1|localhost):54321\/?$/);
           assert.ok(env.ANON_KEY || env.PUBLISHABLE_KEY);
           assert.ok(env.SERVICE_ROLE_KEY || env.SECRET_KEY);
-          const run=spawnSync(process.execPath,['tests/studio-video-storage-prototype.mjs'],{stdio:'inherit',env:{PATH:process.env.PATH,STUDIO_LOCAL_API:'http://127.0.0.1:54321',STUDIO_LOCAL_ANON:env.ANON_KEY||env.PUBLISHABLE_KEY,STUDIO_LOCAL_ADMIN:env.SERVICE_ROLE_KEY||env.SECRET_KEY}});
+          const run=spawnSync(process.execPath,['tests/studio-video-storage-integration.mjs'],{stdio:'inherit',env:{PATH:process.env.PATH,STUDIO_LOCAL_API:'http://127.0.0.1:54321',STUDIO_LOCAL_ANON:env.ANON_KEY||env.PUBLISHABLE_KEY,STUDIO_LOCAL_ADMIN:env.SERVICE_ROLE_KEY||env.SECRET_KEY}});
           process.exitCode=run.status ?? 1;
           JS
       - name: Remove disposable services and synthetic data

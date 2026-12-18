@@ -47,7 +47,7 @@ export async function verifyDraft(id, key, inspect, fetcher=fetch) {
   return ms;
 }
 
-function inspectIsolated(bytes) {
+export function inspectIsolated(bytes) {
   return new Promise((resolve,reject)=>{
     const child=spawn('docker',['run','--rm','-i','--pull=never','--network','none','--read-only','--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=32m','--memory','256m','--cpus','1','--pids-limit','32','--cap-drop','ALL','--security-opt','no-new-privileges','local-studio-video-proof'],
       {stdio:['pipe','pipe','ignore'],env:{PATH:process.env.PATH,HOME:process.env.HOME}});
