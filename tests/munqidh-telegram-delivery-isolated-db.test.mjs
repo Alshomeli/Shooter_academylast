@@ -150,3 +150,41 @@ test('MUN-005: real handler and SQL token lifecycle with a simulated Telegram en
   });
  }finally{await db.close()}
 });
+
+test('MUN-005: dispatch routing wakes proof-only and future queues, but never historical or held events',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(setup+migration+
+   read('supabase/migrations/20261218021815_munqidh_telegram_dispatch_routing.sql')+`
+   create schema net;
+   create table net.calls(endpoint text,action text,timeout int);
+   create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds integer)
+   returns bigint language sql as $$
+     insert into net.calls values(url,body->>'action',timeout_milliseconds);
+     select count(*) from net.calls;
+   $$;
+   insert into internal.shooter_evening_v1(report_day) values((now() at time zone 'Asia/Bahrain')::date);
+   insert into public.payment_proofs(status) values('pending');
+  `);
+  const query=async s=>(await db.query(s)).rows[0];
+  const pending=()=>query('select internal.dispatch_telegram_registration_outbox() as result');
+  const future=()=>query('select internal.dispatch_future_telegram_v2() as result');
+  assert.equal((await pending()).result,null);
+  assert.equal((await future()).result,null);
+  await db.exec("insert into vault.decrypted_secrets values('telegram_dispatch_secret','fixture'),('telegram_dispatch_project_ref','invalid/path')");
+  assert.equal((await pending()).result,null);
+  await db.exec("update vault.decrypted_secrets set decrypted_secret=repeat('a',20) where name='telegram_dispatch_project_ref'");
+  assert.ok((await pending()).result);
+  assert.equal((await future()).result,null);
+  await db.exec("update internal.shooter_alert_v1 set claim=gen_random_uuid()");
+  assert.equal((await pending()).result,null);
+  await db.exec("update internal.shooter_alert_v1 set claim=null,review_reason='unconfirmed'");
+  assert.equal((await pending()).result,null);
+  await db.exec("insert into internal.subscription_telegram_reminders(id,status,reminder_day,delivery_opt_in) values(gen_random_uuid(),'queued',(now() at time zone 'Asia/Bahrain')::date,true)");
+  assert.ok((await future()).result);
+  await assert.rejects(query('select internal.dispatch_future_telegram_v2(true)'),/unactivated queues/);
+  const calls=(await db.query('select * from net.calls')).rows;
+  assert.deepEqual(calls.map(x=>x.action),['flush_registration_notifications','flush_future_notifications']);
+  assert.ok(calls.every(x=>x.endpoint==='https://aaaaaaaaaaaaaaaaaaaa.supabase.co/functions/v1/telegram-reply'&&x.timeout===30000));
+ }finally{await db.close()}
+});

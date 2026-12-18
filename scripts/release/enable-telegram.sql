@@ -4,8 +4,12 @@ do $check$
 begin
  if to_regprocedure('public.shooter_delivery_v2(text,text,uuid)') is null
     or not exists (select from cron.job where jobname='telegram-registration-outbox-retry' and active)
-    or strpos(pg_get_functiondef('internal.dispatch_telegram_registration_outbox()'::regprocedure),
-              'https://jgvfruijtixguavspyer.supabase.co/functions/v1/telegram-reply')=0 then
+    or to_regprocedure('internal.dispatch_shooter_telegram(text)') is null
+    or to_regprocedure('internal.dispatch_future_telegram_v2(boolean)') is null
+    or not exists (select from vault.decrypted_secrets where name='telegram_dispatch_project_ref'
+                 and decrypted_secret='jgvfruijtixguavspyer')
+    or not exists (select from vault.decrypted_secrets where name='telegram_dispatch_secret'
+                 and length(decrypted_secret) between 1 and 512) then
    raise exception 'Unexpected environment or missing queue';
  end if;
 end $check$;
