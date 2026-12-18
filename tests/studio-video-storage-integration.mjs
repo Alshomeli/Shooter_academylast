@@ -6,7 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { verifyDraft, inspectIsolated } from '../scripts/studio-video-verification.mjs';
+import { verifyDraft, inspectIsolated, requireShooterTestProject } from '../scripts/studio-video-verification.mjs';
+
+assert.throws(() => requireShooterTestProject(), /unexpected_verifier_project/);
+assert.throws(() => requireShooterTestProject('wrong-project'), /unexpected_verifier_project/);
+assert.equal(requireShooterTestProject('isqsnmtfdsmokbzvktkc'), 'isqsnmtfdsmokbzvktkc');
 
 const local = process.env.STUDIO_LOCAL_API;
 assert.equal(local, 'http://127.0.0.1:54321', 'Only the disposable local API is allowed');
@@ -63,5 +67,10 @@ try {
   check(await client.rpc('publish_academy_content',{content_id:good.id,expected_version:good.version+1,visible:false}),'Unpublish disposable fixture');
   const hidden=check(await client.from('academy_content_public').select('id').eq('id',good.id),'Snapshot after unpublishing');
   assert.deepEqual(hidden,[]);
+  check(await publish({...good,version:good.version+2}),'Republish the identical verified clip without running the worker again');
+  const changed=check(await client.from('academy_content_drafts').update({
+    payload:{title:'Replacement clip', video_path:long.path}
+  }).eq('id',good.id).select('id,version').single(),'Replace draft with a different clip');
+  assert.equal((await publish(changed)).error?.code,'55000','Replacement requires its own proof');
   console.log('PASS: exactly 45 seconds was verified from private Storage and published only in the disposable database');
 } finally { rmSync(dir,{recursive:true,force:true}); }
