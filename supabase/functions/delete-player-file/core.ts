@@ -1,6 +1,5 @@
 export interface FileActor {
   id: string;
-  coachKind?: string;
   role: string;
   status: string;
 }
@@ -22,8 +21,6 @@ export interface PromotedRegistrationLink {
 }
 
 export interface DeleteDependencies {
-  ownsFamilyUpload: (document: PlayerDocument) => Promise<boolean>;
-  directCoachId: (playerId: string) => Promise<string | null>;
   findDocument: (documentId: string) => Promise<PlayerDocument | null>;
   findPromotedRegistrationLink: (
     filePath: string,
@@ -119,8 +116,7 @@ export async function deletePlayerDocument(
     return { status: 400, body: { error: 'documentId is required' } };
   }
   const denied = { status: 403, body: { error: 'Access denied' } };
-  if (!actor?.id || actor.status !== 'active' ||
-      !(actor.role === 'manager' || actor.role === 'parent' || (actor.role === 'coach' && actor.coachKind === 'team'))) {
+  if (!actor?.id || actor.status !== 'active' || actor.role !== 'manager') {
     return denied;
   }
 
@@ -130,15 +126,8 @@ export async function deletePlayerDocument(
   } catch {
     return { status: 500, body: { error: 'Database lookup failed' } };
   }
-  if (!row) return actor.role !== 'manager' ? denied : { status: 404, body: { error: 'Document not found' } };
+  if (!row) return { status: 404, body: { error: 'Document not found' } };
   if (!row.player_id) return denied;
-  if (actor.role === 'coach') {
-    try {
-      if (await deps.directCoachId(row.player_id) !== actor.id) return denied;
-    } catch {
-      return { status: 500, body: { error: 'Authorization check failed' } };
-    }
-  }
   if (row.id !== documentId) {
     return { status: 403, body: { error: 'Path does not match player' } };
   }
@@ -151,21 +140,11 @@ export async function deletePlayerDocument(
     let link: PromotedRegistrationLink | null;
     try {
       link = await deps.findPromotedRegistrationLink(row.file_path, row.player_id);
-      const legacy = !link && actor.role === 'manager' &&
+      const legacy = !link &&
         await deps.isUnlinkedLegacyFile(row.file_path, pathIds.applicationId, pathIds.childId);
       if (!legacy && !registrationLinkMatches(row.file_path, row.player_id, link)) return denied;
     } catch {
       return { status: 500, body: { error: 'Database lookup failed' } };
-    }
-  }
-
-  // Recheck ownership immediately before removal. Seeing a child's files
-  // does not give the family permission to delete a staff upload.
-  if (actor.role === 'parent') {
-    try {
-      if (!await deps.ownsFamilyUpload(row)) return denied;
-    } catch {
-      return { status: 500, body: { error: 'Authorization check failed' } };
     }
   }
 
