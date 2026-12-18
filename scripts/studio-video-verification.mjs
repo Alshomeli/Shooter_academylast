@@ -1,7 +1,13 @@
 // Trusted staging operator only. No public HTTP listener and no token passed to the media process.
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-const origin = 'https://isqsnmtfdsmokbzvktkc.supabase.co';
+const shooterTestRef = 'isqsnmtfdsmokbzvktkc';
+const origin = `https://${shooterTestRef}.supabase.co`;
+
+export function requireShooterTestProject(expectedRef) {
+  if (expectedRef !== shooterTestRef) throw Error('unexpected_verifier_project');
+  return expectedRef;
+}
 const maxBytes = 20 * 1024 * 1024;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
@@ -68,6 +74,7 @@ export function inspectIsolated(bytes) {
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
+    requireShooterTestProject(process.env.SHOOTER_TEST_STUDIO_PROJECT_REF);
     const durationMs=await verifyDraft(process.argv[2]??'',process.env.SHOOTER_TEST_STUDIO_VERIFIER_KEY,inspectIsolated);
     console.log(JSON.stringify({ok:true,durationMs}));
   } catch {
