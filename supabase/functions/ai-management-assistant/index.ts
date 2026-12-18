@@ -197,6 +197,13 @@ const snapshot={players:{total:players.length,active:players.filter((x:any)=>x.s
 // Send only the sections relevant to the authorized persona, not zero-filled unrelated sections.
 const playerTeams=new Map(players.map((p:any)=>[p.id,p.team_id]));
 const teamLabels=new Map(teams.map((t:any)=>[t.id,t.age_group]));
+// Combined manager counts must precede the financial-only due shortcut.
+if (persona==="financial" && m.role==="manager" && /(?:عدد|كم|count|how many)\s+(?:ال)?(?:لاعب|players?)/i.test(normalized) && /اشتراك|subscription/i.test(normalized) && /مستحق|متاخر|overdue|amount due/i.test(normalized)) {
+ const reply=lang==="ar"
+ ? `عدد اللاعبين المسجلين: ${snapshot.players.total}، منهم ${snapshot.players.active} نشطون. الاشتراكات غير المدفوعة: ${unpaid.length}، بإجمالي ${sum(unpaid,"amount").toFixed(3)} د.ب. المستحق للاعبين النشطين حتى ${today}: ${due.length} اشتراكًا بقيمة ${sum(due,"amount").toFixed(3)} د.ب.`
+ : `Registered players: ${snapshot.players.total}, active: ${snapshot.players.active}. Unpaid subscriptions: ${unpaid.length}, BHD ${sum(unpaid,"amount").toFixed(3)}. Due for active players as of ${today}: ${due.length}, BHD ${sum(due,"amount").toFixed(3)}.`;
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 // Keep the full unpaid inventory separate from current collection totals.
 if(persona==="financial" && /(?:مستحق|متاخر|overdue|amount due|due today)/i.test(normalized)){
  const total = sum(due,"amount").toFixed(3);
