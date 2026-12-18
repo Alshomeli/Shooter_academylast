@@ -32,6 +32,14 @@ test('payment settlement and renewal do not change eligibility; an active manage
       { id: 'renewing', status: 'active', team_id: 'y2018' },
     ]);
     assert.equal((await db.query("select count(*)::int as n from public.subscriptions where status='paid'")).rows[0].n, 2);
+    for (const actor of ['inactive-manager','coach','receptionist','parent','']) {
+      await db.query("select set_config('test.actor',$1,false)", [actor]);
+      await assert.rejects(
+        db.query("update public.players set status='active' where id='pending'"),
+        { code: '42501' },
+      );
+    }
+    assert.equal((await db.query("select status from public.players where id='pending'")).rows[0].status, 'inactive');
     await db.exec(`select set_config('test.actor','active-manager',false);
       update public.players set status='active' where id='pending';`);
     assert.equal((await db.query("select status from public.players where id='pending'")).rows[0].status, 'active');
