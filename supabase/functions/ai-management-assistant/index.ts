@@ -166,6 +166,28 @@ if(m.role==="manager" && /مدرب|coach/i.test(normalized) && /تقييم|evalu
  const reply=(lang==="ar"?"متابعة التقييمات الشهرية للفئات الحالية حتى "+today+" (التقييم المنشور فقط مكتمل):\n":"Monthly evaluation coverage as of "+today+" (published only counts as complete):\n")+(lines.join("\n")||(lang==="ar"?"لا توجد تقييمات غير مكتملة ضمن التكليفات الحالية.":"No incomplete evaluations in current assignments."));
  return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
 }
+
+// Ground training requests in the caller's visible team and evaluation records.
+if(m.role==="manager" && /تقييم|evaluation/i.test(normalized) && /خطه|plan/i.test(normalized) && /تدريب|training/i.test(normalized)){
+ const teams=await sb.from("teams").select("id,name,age_group").limit(1000);
+ if(teams.error||!teams.data||teams.data.length>=1000)return json({error:"data_source_unavailable"},503,o);
+ const norm=(v:unknown)=>String(v??"").normalize("NFKC").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").toLowerCase();
+ const matches=teams.data.filter(t=>[t.name,t.age_group].some(v=>v&&norm(normalized).includes(norm(v))));
+ if(matches.length!==1)return json({reply:lang==="ar"?"حدد اسم فئة واحدة بدقة لتحليل تقييماتها.":"Specify one exact team name.",provider:"local"},200,o);
+ const team=matches[0];
+ const [p,e]=await Promise.all([sb.from("players").select("id").eq("team_id",team.id).eq("status","active").limit(1000),sb.from("player_evaluations").select("player_id,status,evaluation_date,evaluation_type,technical_score,tactical_score,physical_score,mental_score,discipline_score,detailed_scores").eq("team_id",team.id).order("evaluation_date",{ascending:false}).limit(1000)]);
+ if([p,e].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const ids=new Set(p.data!.map(x=>x.id));const rows=e.data!.filter(x=>ids.has(x.player_id));
+ const keys=["technical_score","tactical_score","physical_score","mental_score","discipline_score"] as const;
+ const hasScore=(x:typeof rows[number])=>keys.some(k=>typeof x[k]==="number"&&Number.isFinite(x[k]))||Object.values(x.detailed_scores??{}).some(v=>typeof v==="number"&&Number.isFinite(v));
+ const published=rows.filter(x=>x.status==="published");const drafts=rows.filter(x=>x.status==="draft");const empty=drafts.filter(x=>!hasScore(x));
+ const latest=new Map<string,typeof rows[number]>();for(const x of published){const k=x.player_id+":"+x.evaluation_type;if(!latest.has(k))latest.set(k,x);}
+ const scored=[...latest.values()].filter(hasScore);
+ const metrics=keys.map(k=>{const v=scored.map(x=>x[k]).filter((n):n is number=>typeof n==="number"&&Number.isFinite(n));return {k,n:v.length,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null};});
+ const labels=["فني","تكتيكي","بدني","ذهني","انضباط"];
+ const reply=lang==="ar"?("الفئة: "+team.age_group+"\nاللاعبون النشطون: "+ids.size+"\nالتقييمات المسجلة: "+rows.length+"؛ المنشورة: "+published.length+"؛ المسودات: "+drafts.length+"؛ المسودات دون درجات رقمية مباشرة: "+empty.length+"\n"+(scored.length?"متوسطات آخر التقييمات المنشورة (عدد الدرجات لكل محور):\n"+metrics.map((x,i)=>labels[i]+": "+(x.avg===null?"لا توجد درجات":x.avg.toFixed(2)+" ("+x.n+")")).join("\n"):"لا توجد درجات منشورة كافية لإثبات نقاط القوة والضعف.")+"\nخطة أسبوعية تشخيصية مقترحة وليست جدولاً معتمداً: الحصة الأولى قياس التحكم والتمرير، الثانية قياس الرشاقة والمراوغة، الثالثة قياس التسديد واتخاذ القرار. مدة كل حصة المقترحة 60 دقيقة، مع ضبط الحمل حسب العمر والعدد الفعلي "+ids.size+" وتسجيل النتائج قبل تخصيص خطة علاجية. لم يتم اعتماد مواعيد أو افتراض عمر من اسم الفئة."):("Team: "+team.age_group+"\nActive players: "+ids.size+"\nEvaluations: "+rows.length+"; published: "+published.length+"; drafts: "+drafts.length+"; drafts without direct numeric scores: "+empty.length+"\n"+metrics.map(x=>x.k+": "+(x.avg===null?"no scores":x.avg.toFixed(2)+" (n="+x.n+")")).join("\n")+"\nProposed diagnostic week: ball control and passing; agility and dribbling; shooting and decisions. Adapt to actual age and schedule before approval.");
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const overview=/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(normalized);
 // Manager-only directory questions: return authorized records locally, not through Gemini.
 const directoryQuestion=/(?:فئ[هةا]|فئات|فرق|فريق|مدرب|طاقم|موظف|age groups?|categor(?:y|ies)|teams?|coach|staff|employee)/i.test(normalized);
