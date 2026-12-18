@@ -1,8 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
+import { readOperations, ReadError } from "./read-tools.ts";
+
 type Operation = "approve_registration" | "review_registration" | "record_subscription_payment" | "record_attendance" | "publish_player_evaluation" | "create_subscription";
-type Mode = "prepare" | "execute" | "cancel" | "history" | "snapshot";
+type Mode = "prepare" | "execute" | "cancel" | "history" | "snapshot" | "read";
 
 const OP_ROLES: Record<Operation, string[]> = {
   approve_registration: ["manager"],
@@ -80,6 +82,7 @@ Deno.serve(async (req) => {
   let body: {
     mode?: Mode;
     operation?: Operation;
+    readOperation?: string;
     params?: Record<string, unknown>;
     requestId?: string;
     confirm?: boolean;
@@ -104,6 +107,16 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (staffError || !staff || staff.status !== "active") return reply(origin, 403, { error: "active_staff_required" });
 
+  if (body.mode === "read") {
+    try {
+      if (!body.params || typeof body.params !== "object" || Array.isArray(body.params)) return reply(origin, 400, { error: "invalid_params" });
+      const result = await readOperations(userClient, staff, body.readOperation ?? "", body.params);
+      return reply(origin, 200, { generatedAt: new Date().toISOString(), role: staff.role, ...result });
+    } catch (error) {
+      if (error instanceof ReadError) return reply(origin, error.status, { error: error.code });
+      return reply(origin, 500, { error: "read_failed" });
+    }
+  }
   const nowIso = new Date().toISOString();
   const staleExecutionIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
@@ -116,7 +129,9 @@ Deno.serve(async (req) => {
 
   await serverClient
     .from("ai_action_requests")
-    .update({ status: "failed", error_code: "execution_timeout", execution_started_at: null })
+    // A timeout does not establish whether the business RPC committed.
+    // Preserve the execution claim until reconciliation; never advertise a safe retry.
+    .update({ error_code: "execution_outcome_uncertain" })
     .eq("user_id", userData.user.id)
     .eq("status", "executing")
     .lt("execution_started_at", staleExecutionIso);
@@ -450,148 +465,19 @@ Deno.serve(async (req) => {
   }
 
   if (body.confirm !== true) return reply(origin, 400, { error: "explicit_confirmation_required" });
-  if (action.status !== "pending") return reply(origin, 409, { error: "action_not_pending", status: action.status });
-  if (new Date(action.expires_at).getTime() <= Date.now()) {
-    await serverClient.from("ai_action_requests").update({ status: "expired" }).eq("id", action.id);
-    return reply(origin, 410, { error: "action_expired" });
-  }
-
-  const { data: claimed, error: claimError } = await serverClient
-    .from("ai_action_requests")
-    .update({ status: "executing", execution_started_at: new Date().toISOString(), error_code: null })
-    .eq("id", action.id)
-    .eq("status", "pending")
-    .select("id")
-    .maybeSingle();
-  if (claimError) {
-    console.error("AI action claim failed", claimError.code);
-    return reply(origin, 500, { error: "claim_failed" });
-  }
-  if (!claimed) return reply(origin, 409, { error: "action_not_pending" });
-
-  const op = action.operation as Operation;
-  const p = action.payload as Record<string, unknown>;
-
+  // The DB locks the owned request, runs the existing checked RPC and finalizes
+  // in the same transaction. A lost network response can safely retry this ID.
   try {
-    let sanitizedResult: Record<string, unknown>;
-
-    if (op === "approve_registration") {
-      const { error } = await userClient.rpc("approve_registration_application", {
-        p_application_id: String(p.applicationId),
-      });
-      if (error) throw error;
-      sanitizedResult = { applicationId: p.applicationId, approved: true };
-    } else if (op === "review_registration") {
-      const { error } = await userClient.rpc("review_registration_application", {
-        p_application_id: String(p.applicationId),
-        p_status: String(p.status),
-        p_notes: p.notes ? String(p.notes) : null,
-      });
-      if (error) throw error;
-      sanitizedResult = { applicationId: p.applicationId, status: p.status };
-    } else if (op === "record_subscription_payment") {
-      const { data, error } = await userClient.rpc("record_subscription_payment", {
-        p_subscription_id: String(p.subscriptionId),
-        p_amount: Number(p.amount),
-        p_payment_method: String(p.paymentMethod),
-        p_transaction_date: p.transactionDate ? String(p.transactionDate) : null,
-        p_description: p.description ? String(p.description) : null,
-      });
-      if (error) throw error;
-      sanitizedResult = {
-        subscriptionId: p.subscriptionId,
-        amount: p.amount,
-        paymentMethod: p.paymentMethod,
-        transactionId: data?.id ?? null,
-      };
-    } else if (op === "record_attendance") {
-      const { data, error } = await userClient.rpc("record_attendance_entry", {
-        p_player_id: String(p.playerId),
-        p_session_date: String(p.sessionDate),
-        p_session_type: String(p.sessionType),
-        p_status: String(p.status),
-        p_notes: p.notes ? String(p.notes) : null,
-        p_training_id: p.trainingId ? String(p.trainingId) : null,
-        p_match_id: p.matchId ? String(p.matchId) : null,
-      });
-      if (error) throw error;
-      sanitizedResult = {
-        attendanceId: data?.id ?? null,
-        playerId: p.playerId,
-        sessionDate: p.sessionDate,
-        sessionType: p.sessionType,
-        status: p.status,
-      };
-    } else if (op === "publish_player_evaluation") {
-      const { data, error } = await userClient.rpc("publish_player_evaluation", {
-        p_evaluation_id: String(p.evaluationId),
-      });
-      if (error) throw error;
-      sanitizedResult = {
-        evaluationId: p.evaluationId,
-        playerId: data?.player_id ?? null,
-        status: data?.status ?? "published",
-        publishedAt: data?.published_at ?? null,
-      };
-    } else {
-      const { data, error } = await userClient.rpc("create_subscription_entry", {
-        p_player_id: String(p.playerId),
-        p_plan_type: String(p.planType),
-        p_start_date: String(p.startDate),
-      });
-      if (error) throw error;
-      sanitizedResult = {
-        subscriptionId: data?.id ?? null,
-        playerId: data?.player_id ?? p.playerId,
-        planType: data?.plan_type ?? p.planType,
-        amount: Number(data?.amount ?? 0),
-        startDate: data?.start_date ?? p.startDate,
-        endDate: data?.end_date ?? null,
-        status: data?.status ?? "unpaid",
-      };
-    }
-
-    const { data: finalized, error: finalizeError } = await serverClient
-      .from("ai_action_requests")
-      .update({ status: "executed", result: sanitizedResult, executed_at: new Date().toISOString(), execution_started_at: null })
-      .eq("id", action.id)
-      .eq("status", "executing")
-      .select("id")
-      .maybeSingle();
-    if (finalizeError) {
-      console.error("AI action finalization failed", op, finalizeError.code);
-      throw Object.assign(new Error("action_finalize_failed"), { code: "action_finalize_failed" });
-    }
-    if (!finalized) {
-      console.error("AI action finalization lost execution claim", op);
-      throw Object.assign(new Error("action_finalize_conflict"), { code: "action_finalize_conflict" });
-    }
-
-    // Business workflows are responsible for their own server-side audit records.
-    // Do not write client-controlled generic audit entries from the gateway.
-
-    return reply(origin, 200, {
-      requestId: action.id,
-      operation: op,
-      status: "executed",
-      result: sanitizedResult,
+    const { data, error } = await userClient.rpc("execute_ai_action_v2", {
+      p_request_id: action.id, p_confirm: true,
     });
-  } catch (error) {
-    const code = typeof error === "object" && error && "code" in error ? String((error as { code?: unknown }).code || "operation_failed") : "operation_failed";
-    console.error("AI action execution failed", op, code);
-
-    // A finalization failure happens after the business RPC has already succeeded.
-    // Preserve the executing state so the timeout/recovery path can reconcile it;
-    // marking it failed here would incorrectly invite a duplicate business retry.
-    if (code === "action_finalize_failed" || code === "action_finalize_conflict") {
-      return reply(origin, 503, { error: "action_finalization_uncertain", code, requestId: action.id });
+    if (error || !data) {
+      console.error("AI action outcome not confirmed", error?.code);
+      return reply(origin, 503, { error: "action_execution_unconfirmed", requestId: action.id });
     }
-
-    await serverClient
-      .from("ai_action_requests")
-      .update({ status: "failed", error_code: code, execution_started_at: null })
-      .eq("id", action.id)
-      .eq("status", "executing");
-    return reply(origin, 409, { error: "operation_failed", code });
+    if (data.error) return reply(origin, data.error === "action_expired" ? 410 : 409, data);
+    return reply(origin, 200, data);
+  } catch {
+    return reply(origin, 503, { error: "action_execution_unconfirmed", requestId: action.id });
   }
 });

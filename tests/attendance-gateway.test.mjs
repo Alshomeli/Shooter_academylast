@@ -38,7 +38,7 @@ function harness() {
   };
   const client = {
     auth:{getUser:async()=>({data:{user:{id:'user-1'}}})}, from,
-    rpc:async(name,args)=>{ calls.push({name,args:JSON.parse(JSON.stringify(args))}); return {data:{id:'attendance-1'}}; },
+    rpc:async(name,args)=>{ calls.push({name,args:JSON.parse(JSON.stringify(args))}); return {data:{requestId:action.id,status:'executed',result:{attendanceId:'attendance-1'}}}; },
   };
   vm.runInNewContext(code, {
     Request, Response, console,
@@ -47,6 +47,7 @@ function harness() {
   });
   return {
     calls,
+    get action(){return action;},
     request: body=>handler(new Request('https://example.invalid', {method:'POST',headers:{authorization:'Bearer synthetic'},body:JSON.stringify(body)})),
   };
 }
@@ -61,9 +62,11 @@ test('actual gateway handler preserves text matchId from prepare to confirmed RP
   const executed = await h.request({mode:'execute',requestId:prepared.requestId,confirm:true});
   assert.equal(executed.status,200);
   assert.equal(h.calls.length,1);
-  assert.equal(h.calls[0].name,'record_attendance_entry');
-  assert.equal(h.calls[0].args.p_match_id,'match-non-uuid');
-  assert.equal(h.calls[0].args.p_training_id,null);
+  assert.equal(h.calls[0].name,'execute_ai_action_v2');
+  assert.equal(h.calls[0].args.p_request_id,prepared.requestId);
+  assert.equal(h.calls[0].args.p_confirm,true);
+  assert.equal(h.action.payload.matchId,'match-non-uuid');
+  assert.equal(h.action.payload.trainingId,null);
 });
 
 test('gateway refuses mixed match/training links before invoking the business RPC', async () => {

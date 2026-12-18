@@ -53,7 +53,7 @@ export function goalkeeperTotal(scores: Record<string, number | null>): number |
   return values.every(v => Number.isInteger(v) && v! >= 1 && v! <= 5) ? values.reduce<number>((sum, v) => sum + v!, 0) : null;
 }
 export interface EvaluationDraft {
-  id?: string; playerId: string; evaluationDate: string; periodType: string;
+  id?: string; version?: number; playerId: string; evaluationDate: string; periodType: string;
   evaluationType?: EvaluationKind; teamName?: string;
   detailedScores: Record<string, number | null>; developmentPriorities: string[];
   strengths: string; developmentAreas: string; coachNotes: string; coachRecommendation: string;

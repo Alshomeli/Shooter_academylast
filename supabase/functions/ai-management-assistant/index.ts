@@ -6,6 +6,9 @@ type Persona="financial"|"operations"|"documents"|"communication"|"players"|"tra
 const ALLOWED=new Set<Persona>(["financial","operations","documents","communication","players","training","matches","scout"]);
 const roles:Record<Persona,string[]>={financial:["manager","accountant"],operations:["manager","receptionist"],documents:["manager","receptionist"],communication:["manager","receptionist"],players:["manager","coach"],scout:["manager","coach"],training:["manager","coach"],matches:["manager","coach"]};
 const ALLOWED_ORIGINS=new Set(["https://shooter.academy","https://www.shooter.academy","https://shooter-academy-new-1vvk.bolt.host","http://localhost:5173","http://127.0.0.1:5173"]);
+// Allow this exact preview only in the isolated Shooter test project.
+if (Deno.env.get("SUPABASE_URL") === "https://isqsnmtfdsmokbzvktkc.supabase.co") ALLOWED_ORIGINS.add("https://shooter-studio-test-189.mohameedalshom719679.chatgpt.site");
+if (Deno.env.get("SUPABASE_URL") === "https://isqsnmtfdsmokbzvktkc.supabase.co") { ALLOWED_ORIGINS.add("https://shooter-test-pr182.mohameedalshom719679.chatgpt.site"); ALLOWED_ORIGINS.add("https://shooter-test-pr186.mohameedalshom719679.chatgpt.site"); }
 const cors=(o:string|null)=>({"Access-Control-Allow-Origin":o&&ALLOWED_ORIGINS.has(o)?o:"https://shooter.academy","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"});
 const json=(d:unknown,s:number,o:string|null)=>new Response(JSON.stringify(d),{status:s,headers:{...cors(o),"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 function key(){const raw=Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");if(raw){try{const p=JSON.parse(raw);const k=p.default||Object.values(p)[0];if(k)return String(k)}catch{}}const k=Deno.env.get("SUPABASE_ANON_KEY");if(!k)throw new Error("publishable_key_unavailable");return k}
@@ -118,6 +121,74 @@ if(b.mode==="research"){
 }
 // Deterministic manager overview: only authenticated, RLS-visible counts; never send this cross-domain snapshot to Gemini.
 const normalized=q.normalize("NFKC").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه");
+// Deterministic manager-only analysis; never send named attendance to a model.
+if (m.role==="manager" && ["operations","players","training"].includes(persona) && /غاب|غياب|absen/i.test(normalized) && /متتالي|consecutive/i.test(normalized) && /ثلاث|3|٣|three/i.test(normalized)) {
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bahrain",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const [p,t,a,f]=await Promise.all([
+ sb.from("players").select("id,name,team_id").limit(1000),
+ sb.from("trainings").select("id,team_id,session_date,status").lte("session_date",today).limit(1000),
+ sb.from("attendance").select("player_id,training_id,session_date,status").limit(1000),
+ sb.from("teams").select("id,age_group,name").limit(1000)]);
+ if([p,t,a,f].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const lines:string[]=[];
+ for(const player of p.data!){
+  const sessions=t.data!.filter(x=>x.team_id===player.team_id && !["cancelled","canceled"].includes(x.status)).sort((x,y)=>String(x.session_date).localeCompare(String(y.session_date))||String(x.id).localeCompare(String(y.id)));
+  let run:string[]=[];let found:string[][]=[];
+  for(const session of sessions){
+   const records=a.data!.filter(x=>x.player_id===player.id&&x.training_id===session.id&&x.session_date===session.session_date);
+   if(records.length===1&&records[0].status==="absent"){run.push(session.session_date);}
+   else {if(run.length>=3)found.push(run);run=[];}
+  }
+  if(run.length>=3)found.push(run);
+  const team=f.data!.find(x=>x.id===player.team_id);
+  for(const dates of found)lines.push(player.name+" | "+(team?.age_group||team?.name||"—")+" | "+dates.join("، "));
+ }
+ const reply=lang==="ar"?(lines.length?"حالات الغياب المسجل لثلاث حصص متتالية أو أكثر:\n"+lines.join("\n"):"لا توجد حالات غياب مسجل لثلاث حصص متتالية ضمن السجلات المتاحة.")+"\nالتحليل للحصص الماضية في الفريق الحالي؛ الحصة دون سجل مؤكد تقطع التسلسل.":(lines.length?"Recorded consecutive absences:\n"+lines.join("\n"):"No three consecutive recorded absences found.")+"\nCurrent team only; missing records break the sequence.";
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
+// Manager monthly evaluation coverage, computed locally under caller RLS.
+if(m.role==="manager" && /مدرب|coach/i.test(normalized) && /تقييم|evaluation/i.test(normalized) && /شهر|month/i.test(normalized)){
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bahrain",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const [p,t,e,c]=await Promise.all([
+ sb.from("players").select("id,team_id,position").eq("status","active").limit(1000),
+ sb.from("teams").select("id,age_group,name,coach_id,goalkeeper_coach_id").limit(1000),
+ sb.from("player_evaluations").select("player_id,team_id,coach_id,status,evaluation_type").eq("period_type","monthly").gte("evaluation_date",today.slice(0,7)+"-01").lte("evaluation_date",today).limit(1000),
+ sb.from("staff").select("id,name,status").eq("status","active").limit(1000)]);
+ if([p,t,e,c].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const lines:string[]=[];
+ for(const team of t.data!){
+ for(const [coachId,kind] of [[team.coach_id,"outfield"],[team.goalkeeper_coach_id,"goalkeeper"]]){
+ const coach=c.data!.find(x=>x.id===coachId);if(!coach)continue;
+ const roster=p.data!.filter(x=>x.team_id===team.id&&(kind==="outfield"||x.position==="goalkeeper"));
+ let published=0,draft=0;
+ for(const player of roster){const rows=e.data!.filter(x=>x.player_id===player.id&&x.team_id===team.id&&x.coach_id===coachId&&x.evaluation_type===kind);if(rows.some(x=>x.status==="published"))published++;else if(rows.some(x=>x.status==="draft"))draft++;}
+ if(roster.length>published)lines.push(lang==="ar"?coach.name+" | "+(team.age_group||team.name)+" | "+(kind==="goalkeeper"?"حراس":"فريق")+" | غير مكتمل: "+(roster.length-published)+"، مسودة: "+draft+"، دون تقييم: "+(roster.length-published-draft)+"، منشور: "+published+"/"+roster.length:coach.name+" | "+(team.age_group||team.name)+" | "+kind+" | incomplete: "+(roster.length-published)+", drafts: "+draft+", missing: "+(roster.length-published-draft)+", published: "+published+"/"+roster.length);
+ }}
+ const reply=(lang==="ar"?"متابعة التقييمات الشهرية للفئات الحالية حتى "+today+" (التقييم المنشور فقط مكتمل):\n":"Monthly evaluation coverage as of "+today+" (published only counts as complete):\n")+(lines.join("\n")||(lang==="ar"?"لا توجد تقييمات غير مكتملة ضمن التكليفات الحالية.":"No incomplete evaluations in current assignments."));
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
+
+// Ground training requests in the caller's visible team and evaluation records.
+if(m.role==="manager" && /تقييم|evaluation/i.test(normalized) && /خطه|plan/i.test(normalized) && /تدريب|training/i.test(normalized)){
+ const teams=await sb.from("teams").select("id,name,age_group").limit(1000);
+ if(teams.error||!teams.data||teams.data.length>=1000)return json({error:"data_source_unavailable"},503,o);
+ const norm=(v:unknown)=>String(v??"").normalize("NFKC").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").toLowerCase();
+ const matches=teams.data.filter(t=>[t.name,t.age_group].some(v=>{if(!v)return false;const needle=norm(v);const hay=norm(normalized);let pos=hay.indexOf(needle);while(pos>=0){const word=/[\p{L}\p{N}_-]/u;if(!word.test(hay[pos-1]??"")&&!word.test(hay[pos+needle.length]??""))return true;pos=hay.indexOf(needle,pos+1);}return false;}));
+ if(matches.length!==1)return json({reply:lang==="ar"?"حدد اسم فئة واحدة بدقة لتحليل تقييماتها.":"Specify one exact team name.",provider:"local"},200,o);
+ const team=matches[0];
+ const [p,e]=await Promise.all([sb.from("players").select("id").eq("team_id",team.id).eq("status","active").limit(1000),sb.from("player_evaluations").select("player_id,status,evaluation_date,evaluation_type,technical_score,tactical_score,physical_score,mental_score,discipline_score,detailed_scores").eq("team_id",team.id).order("evaluation_date",{ascending:false}).limit(1000)]);
+ if([p,e].some(x=>x.error||!x.data||x.data.length>=1000))return json({error:"data_source_unavailable"},503,o);
+ const ids=new Set(p.data!.map(x=>x.id));const rows=e.data!.filter(x=>ids.has(x.player_id));
+ const keys=["technical_score","tactical_score","physical_score","mental_score","discipline_score"] as const;
+ const hasScore=(x:typeof rows[number])=>keys.some(k=>typeof x[k]==="number"&&Number.isFinite(x[k]))||Object.values(x.detailed_scores??{}).some(v=>typeof v==="number"&&Number.isFinite(v));
+ const published=rows.filter(x=>x.status==="published");const drafts=rows.filter(x=>x.status==="draft");const empty=drafts.filter(x=>!hasScore(x));
+ const latest=new Map<string,typeof rows[number]>();for(const x of published){const k=x.player_id+":"+x.evaluation_type;if(!latest.has(k))latest.set(k,x);}
+ const scored=[...latest.values()].filter(hasScore);
+ const metrics=keys.map(k=>{const v=scored.map(x=>x[k]).filter((n):n is number=>typeof n==="number"&&Number.isFinite(n));return {k,n:v.length,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null};});
+ const labels=["فني","تكتيكي","بدني","ذهني","انضباط"];
+ const reply=lang==="ar"?("الفئة: "+team.age_group+"\nاللاعبون النشطون: "+ids.size+"\nالتقييمات المسجلة: "+rows.length+"؛ المنشورة: "+published.length+"؛ المسودات: "+drafts.length+"؛ المسودات دون درجات رقمية مباشرة: "+empty.length+"\n"+(scored.length?"متوسطات آخر التقييمات المنشورة (عدد الدرجات لكل محور):\n"+metrics.map((x,i)=>labels[i]+": "+(x.avg===null?"لا توجد درجات":x.avg.toFixed(2)+" ("+x.n+")")).join("\n"):"لا توجد درجات منشورة كافية لإثبات نقاط القوة والضعف.")+"\nخطة أسبوعية تشخيصية مقترحة وليست جدولاً معتمداً: الحصة الأولى قياس التحكم والتمرير، الثانية قياس الرشاقة والمراوغة، الثالثة قياس التسديد واتخاذ القرار. مدة كل حصة المقترحة 60 دقيقة، مع ضبط الحمل حسب العمر والعدد الفعلي "+ids.size+" وتسجيل النتائج قبل تخصيص خطة علاجية. لم يتم اعتماد مواعيد أو افتراض عمر من اسم الفئة."):("Team: "+team.age_group+"\nActive players: "+ids.size+"\nEvaluations: "+rows.length+"; published: "+published.length+"; drafts: "+drafts.length+"; drafts without direct numeric scores: "+empty.length+"\n"+metrics.map(x=>x.k+": "+(x.avg===null?"no scores":x.avg.toFixed(2)+" (n="+x.n+")")).join("\n")+"\nProposed diagnostic week: ball control and passing; agility and dribbling; shooting and decisions. Adapt to actual age and schedule before approval.");
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 const overview=/(?:ملخص|تقرير|مراجعه).*(?:شامل|الاكاديميه بالكامل)|(?:comprehensive|overall|full academy).*summary|academy overview/i.test(normalized);
 // Manager-only directory questions: return authorized records locally, not through Gemini.
 const directoryQuestion=/(?:فئ[هةا]|فئات|فرق|فريق|مدرب|طاقم|موظف|age groups?|categor(?:y|ies)|teams?|coach|staff|employee)/i.test(normalized);
@@ -195,6 +266,13 @@ const snapshot={players:{total:players.length,active:players.filter((x:any)=>x.s
 // Send only the sections relevant to the authorized persona, not zero-filled unrelated sections.
 const playerTeams=new Map(players.map((p:any)=>[p.id,p.team_id]));
 const teamLabels=new Map(teams.map((t:any)=>[t.id,t.age_group]));
+// Combined manager counts must precede the financial-only due shortcut.
+if (persona==="financial" && m.role==="manager" && /(?:عدد|كم|count|how many)\s+(?:ال)?(?:لاعب|players?)/i.test(normalized) && /اشتراك|subscription/i.test(normalized) && /مستحق|متاخر|overdue|amount due/i.test(normalized)) {
+ const reply=lang==="ar"
+ ? `عدد اللاعبين المسجلين: ${snapshot.players.total}، منهم ${snapshot.players.active} نشطون. الاشتراكات غير المدفوعة: ${unpaid.length}، بإجمالي ${sum(unpaid,"amount").toFixed(3)} د.ب. المستحق للاعبين النشطين حتى ${today}: ${due.length} اشتراكًا بقيمة ${sum(due,"amount").toFixed(3)} د.ب.`
+ : `Registered players: ${snapshot.players.total}, active: ${snapshot.players.active}. Unpaid subscriptions: ${unpaid.length}, BHD ${sum(unpaid,"amount").toFixed(3)}. Due for active players as of ${today}: ${due.length}, BHD ${sum(due,"amount").toFixed(3)}.`;
+ return json({reply,provider:"local",generatedAt:new Date().toISOString()},200,o);
+}
 // Keep the full unpaid inventory separate from current collection totals.
 if(persona==="financial" && /(?:مستحق|متاخر|overdue|amount due|due today)/i.test(normalized)){
  const total = sum(due,"amount").toFixed(3);

@@ -1,0 +1,38 @@
+name: Munqidh PostgreSQL concurrency
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/munqidh-concurrency.yml'
+      - 'scripts/munqidh-postgres-concurrency.mjs'
+      - 'supabase/migrations/**'
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: munqidh_ci_fixture_only
+          POSTGRES_DB: munqidh_qa
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d munqidh_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Ensure PostgreSQL client is available
+        run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y postgresql-client)
+      - name: Verify two actual concurrent sessions on disposable localhost
+        run: node scripts/munqidh-postgres-concurrency.mjs

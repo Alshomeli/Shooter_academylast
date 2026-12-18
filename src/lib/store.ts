@@ -156,6 +156,9 @@ async function syncTable<T extends { id: string; version?: number }>(
   for (const change of changes) {
     if (change.kind === 'insert') {
       const { error } = await supabase.from(table).insert(change.row);
+      // Another channel may have recorded attendance since the snapshot was loaded.
+      // Reopen the fresh row instead of silently overwriting a concurrent mark.
+      if (table === 'attendance' && error?.code === '23505') throw new Error('STALE_RECORD');
       if (error) throw error;
       continue;
     }
@@ -471,10 +474,10 @@ export const db = {
     if (data !== 'outfield' && data !== 'goalkeeper') throw new Error('تعذر تحديد نوع المدرب. يرجى مراجعة الإدارة.');
     return data;
   },
-  async savePlayerEvaluation(ev: EvaluationDraft): Promise<string> {
-    const { data, error } = await supabase.rpc('save_player_evaluation_v3', { p_form: ev });
+  async savePlayerEvaluation(ev: EvaluationDraft): Promise<{ id: string; version: number }> {
+    const { data, error } = await supabase.rpc('save_player_evaluation_v4_result', { p_form: ev, p_expected_row_version: ev.version ?? null });
     if (error) throw error;
-    return data as string;
+    return data as { id: string; version: number };
   },
   async publishPlayerEvaluation(evaluationId: string): Promise<PlayerEvaluation> {
     const { data, error } = await supabase.rpc('publish_player_evaluation', { p_evaluation_id: evaluationId });

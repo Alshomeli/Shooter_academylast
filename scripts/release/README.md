@@ -6,8 +6,7 @@ service-only claim. It sends a count to one currently linked private chat per
 minute. No login names, credentials, amounts or player details are sent.
 
 After validation on the test project, deploy the reviewed telegram-reply bundle
-and install the queue migration. Install prepare-telegram-dispatch.sql on the
-intended production database only. Check the response of a single
+and install the queue migration. Install the reviewed routing migration with both schedules paused. Configure the target project reference and dispatch secret in Vault only after verifying the intended bot and private recipients. Run prepare-telegram-dispatch.sql to check the configuration. The script performs no dispatch. Check the response of a single
 internal.dispatch_future_telegram_v2(true) call via pg_net before activation.
 Expect 204 with no eligible rows. Stop on any other response. After approval
 apply enable-telegram.sql once. Do not change opt-in flags on stored rows.

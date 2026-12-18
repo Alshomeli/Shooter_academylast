@@ -161,6 +161,7 @@ export interface Tournament {
 }
 
 export interface PlayerEvaluation {
+  version?: number;
   templateVersion?: number;
   heightCm?: number | null; weightKg?: number | null;
   nutritionPlan?: string; evaluatorName?: string; generalRating?: string;

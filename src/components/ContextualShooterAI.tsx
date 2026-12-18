@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sparkles, X, Send, Loader2 } from 'lucide-react';
 import { askManagementAI, type ManagementAIPersona, type WebResearchSource } from '@/lib/ai-assistant';
+import { asksForDueSubscriptions } from '@/lib/contextual-ai-routing';
 import type { Lang, Role, ViewId } from '@/types';
 
 const CONTEXTS: Partial<Record<ViewId, { persona: ManagementAIPersona; ar: string[]; en: string[] }>> = {
@@ -32,7 +33,8 @@ export function ContextualShooterAI({ page, role, lang }: { page: ViewId; role: 
     if (!prompt.trim() || busy) return;
     setBusy(true); setReply(''); setError(''); setSources([]); setResearchInfo(null);
     try {
-      const result = await askManagementAI(config.persona, prompt.trim(), ar ? 'ar' : 'en');
+      const persona = page === 'dashboard' && role === 'manager' && asksForDueSubscriptions(prompt) ? 'financial' : config.persona;
+      const result = await askManagementAI(persona, prompt.trim(), ar ? 'ar' : 'en');
       setReply(result.reply);
       setSources(result.sources ?? []);
       if(result.mode === 'research') setResearchInfo({grounded:!!result.grounded,queries:result.searchQueries??[],widget:result.searchEntryPoint??null});
