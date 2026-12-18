@@ -8,8 +8,6 @@ function fixture(overrides = {}) {
   const calls = [];
   const deps = {
     findDocument: async () => row,
-    directCoachId: async () => coach.id,
-    ownsFamilyUpload: async () => false,
     isUnlinkedLegacyFile: async () => false,
     findPromotedRegistrationLink: async () => null,
     removeObject: async () => { calls.push("storage"); },
@@ -53,19 +51,14 @@ test("role alone cannot grant family deletion or extend staff privileges",async(
     assert.deepEqual(calls,[]);
   }
 });
-test("coach assignment comes from the document player and fails closed", async () => {
-  for (const assigned of [null, "another", coach.id]) {
-    const {calls,deps} = fixture({directCoachId:async playerId=>{
-      assert.equal(playerId,row.player_id);
-      return assigned;
-    }});
-    const allowed = assigned === coach.id;
-    assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,allowed ? 200 : 403);
-    assert.deepEqual(calls,allowed ? ["storage","metadata"] : []);
+test("non-managers stop before any document lookup", async () => {
+  for (const actor of [coach, {...coach,role:"parent"}, {...manager,status:"inactive"}]) {
+    let lookedUp = false;
+    const {calls,deps} = fixture({findDocument:async()=>{lookedUp=true;return row;}});
+    assert.equal((await deletePlayerDocument(row.id,actor,deps)).status,403);
+    assert.equal(lookedUp,false);
+    assert.deepEqual(calls,[]);
   }
-  const {calls,deps}=fixture({directCoachId:async()=>{throw Error("lookup")}});
-  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,500);
-  assert.deepEqual(calls,[]);
 });
 test("wrong player path is rejected",async()=>{
   const {calls,deps}=fixture({findDocument:async()=>({...row,file_path:"other-player/test.pdf"})});
@@ -85,30 +78,7 @@ test("promoted registration path requires matching application and child linkage
   assert.deepEqual(calls,[]);
   assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
   deps.findPromotedRegistrationLink=async()=>link;
-  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,200);
+  assert.equal((await deletePlayerDocument(row.id,coach,deps)).status,403);
   assert.equal((await deletePlayerDocument(row.id,manager,deps)).status,200);
 });
 
-test("family removal checks the exact file, including approved registration uploads", async () => {
-  const family={id:"parent",role:"parent",status:"active"};
-  const a="11111111-1111-1111-1111-111111111111", c="22222222-2222-2222-2222-222222222222";
-  const promoted={...row,file_path:"applications/"+a+"/"+c+"/33333333-3333-3333-3333-333333333333.jpg"};
-  const link={applicationId:a,childId:c,approvedPlayerId:row.player_id,linkedChildId:c,linkedChildApplicationId:a,linkedChildApprovedPlayerId:row.player_id};
-  for(const file of [row,promoted]) {
-    for(const owned of [false,true]) {
-      const {calls,deps}=fixture({findDocument:async()=>file,findPromotedRegistrationLink:async()=>link,
-        ownsFamilyUpload:async actual=>{assert.deepEqual(actual,file);return owned;}});
-      assert.equal((await deletePlayerDocument(file.id,family,deps)).status,owned?200:403);
-      assert.deepEqual(calls,owned?["storage","metadata"]:[]);
-    }
-  }
-  const {calls,deps}=fixture({ownsFamilyUpload:async()=>true});
-  assert.equal((await deletePlayerDocument(row.id,{...family,status:"inactive"},deps)).status,403);
-  deps.findDocument=async()=>promoted;
-  deps.isUnlinkedLegacyFile=async()=>true;
-  assert.equal((await deletePlayerDocument(row.id,family,deps)).status,403);
-  deps.findDocument=async()=>row;
-  deps.ownsFamilyUpload=async()=>{throw Error("unavailable")};
-  assert.equal((await deletePlayerDocument(row.id,family,deps)).status,500);
-  assert.deepEqual(calls,[]);
-});
