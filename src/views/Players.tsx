@@ -51,8 +51,7 @@ export function Players({ account, players, parents, teams, evaluations, onPlaye
   const viewPlayer = players.find(player => player.id === viewPlayerId);
   const viewTeam = teams.find(team => team.id === viewPlayer?.teamId);
   const canDeleteFiles = account?.role === activeRole && !account.accountDisabled && !account.registrationOnly &&
-    (activeRole === 'manager' || (activeRole === 'coach' && account.coachKind === 'team' &&
-      viewTeam?.categoryKind === 'team' && viewTeam.status === 'active' && viewTeam.coachId === account.id));
+    activeRole === 'manager';
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
