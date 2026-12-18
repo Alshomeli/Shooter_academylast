@@ -8,6 +8,7 @@ const roles:Record<Persona,string[]>={financial:["manager","accountant"],operati
 const ALLOWED_ORIGINS=new Set(["https://shooter.academy","https://www.shooter.academy","https://shooter-academy-new-1vvk.bolt.host","http://localhost:5173","http://127.0.0.1:5173"]);
 // Allow this exact preview only in the isolated Shooter test project.
 if (Deno.env.get("SUPABASE_URL") === "https://isqsnmtfdsmokbzvktkc.supabase.co") ALLOWED_ORIGINS.add("https://shooter-studio-test-189.mohameedalshom719679.chatgpt.site");
+if (Deno.env.get("SUPABASE_URL") === "https://isqsnmtfdsmokbzvktkc.supabase.co") { ALLOWED_ORIGINS.add("https://shooter-test-pr182.mohameedalshom719679.chatgpt.site"); ALLOWED_ORIGINS.add("https://shooter-test-pr186.mohameedalshom719679.chatgpt.site"); }
 const cors=(o:string|null)=>({"Access-Control-Allow-Origin":o&&ALLOWED_ORIGINS.has(o)?o:"https://shooter.academy","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"});
 const json=(d:unknown,s:number,o:string|null)=>new Response(JSON.stringify(d),{status:s,headers:{...cors(o),"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 function key(){const raw=Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");if(raw){try{const p=JSON.parse(raw);const k=p.default||Object.values(p)[0];if(k)return String(k)}catch{}}const k=Deno.env.get("SUPABASE_ANON_KEY");if(!k)throw new Error("publishable_key_unavailable");return k}
@@ -172,7 +173,7 @@ if(m.role==="manager" && /تقييم|evaluation/i.test(normalized) && /خطه|pl
  const teams=await sb.from("teams").select("id,name,age_group").limit(1000);
  if(teams.error||!teams.data||teams.data.length>=1000)return json({error:"data_source_unavailable"},503,o);
  const norm=(v:unknown)=>String(v??"").normalize("NFKC").replace(/[أإآ]/g,"ا").replace(/ة/g,"ه").toLowerCase();
- const matches=teams.data.filter(t=>[t.name,t.age_group].some(v=>v&&norm(normalized).includes(norm(v))));
+ const matches=teams.data.filter(t=>[t.name,t.age_group].some(v=>{if(!v)return false;const needle=norm(v);const hay=norm(normalized);let pos=hay.indexOf(needle);while(pos>=0){const word=/[\p{L}\p{N}_-]/u;if(!word.test(hay[pos-1]??"")&&!word.test(hay[pos+needle.length]??""))return true;pos=hay.indexOf(needle,pos+1);}return false;}));
  if(matches.length!==1)return json({reply:lang==="ar"?"حدد اسم فئة واحدة بدقة لتحليل تقييماتها.":"Specify one exact team name.",provider:"local"},200,o);
  const team=matches[0];
  const [p,e]=await Promise.all([sb.from("players").select("id").eq("team_id",team.id).eq("status","active").limit(1000),sb.from("player_evaluations").select("player_id,status,evaluation_date,evaluation_type,technical_score,tactical_score,physical_score,mental_score,discipline_score,detailed_scores").eq("team_id",team.id).order("evaluation_date",{ascending:false}).limit(1000)]);
