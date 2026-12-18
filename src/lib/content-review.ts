@@ -15,3 +15,13 @@ export function hasReviewedCurrentDraft(draft: PreviewableContent | null, previe
     return preview.payload[key] === value;
   });
 }
+
+interface SavedVideoContent extends PreviewableContent { version: number; }
+
+/** Publishing an uploaded video must not increment the reviewed draft's version. */
+export function isSavedVideoDraft(draft: SavedVideoContent, saved?: SavedVideoContent): boolean {
+  if (!saved || draft.id !== saved.id || draft.version !== saved.version || draft.sort_order !== saved.sort_order) return false;
+  const entries = Object.entries(draft.payload);
+  return entries.length === Object.keys(saved.payload).length && entries.every(([key, value]) =>
+    Object.prototype.hasOwnProperty.call(saved.payload, key) && saved.payload[key] === value);
+}
