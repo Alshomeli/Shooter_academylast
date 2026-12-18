@@ -859,23 +859,36 @@ async function deliverFuture(secret:string|null){
 
 async function deliverPending(secret:string|null){
  if(!secret||secret.length>512)return new Response('unauthorized',{status:401});
+ if(!TELEGRAM_BOT_TOKEN)return new Response(null,{status:503});
  const p_digest=await sha256Hex(secret);
  const call=(p_op:string,p_claim?:string)=>callRpc<AlertData>('shooter_alerts_v1',{p_op,p_digest,p_claim});
- const batch=await call('claim').catch(()=>null);
+ const batch=await call('claim_v2').catch(()=>null);
  if(batch?.error)return new Response('unauthorized',{status:401});
  if(batch?.skip)return Response.json({ok:true,empty:true});
- if(!batch?.claim||!batch.chat||!/^[1-9]\d+$/.test(batch.chat))return new Response(null,{status:503});
+ if(!batch?.claim||!batch.chat||!/^[1-9]\d{0,15}$/.test(batch.chat))return new Response(null,{status:503});
  const view=pendingView(batch);
- let sent=false;
+ // Transport loss, malformed replies and unexpected recipients must never
+ // schedule a second send. A lost database acknowledgement also stays held.
+ let outcome:'ack'|'retry'|'review'='review';
  try{
   const r=await fetch('https://api.telegram.org/bot'+TELEGRAM_BOT_TOKEN+'/sendMessage',{
    method:'POST',headers:{'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
    body:JSON.stringify({chat_id:batch.chat,text:view.text,protect_content:true,reply_markup:{inline_keyboard:view.keys}})});
   const response=await r.json();
-  sent=r.ok&&response.ok===true&&String(response.result?.chat?.id)===batch.chat;
- }catch{}
- const ack=await call(sent?'ack':'retry',batch.claim).catch(()=>null);
- return Response.json({ok:sent&&!!ack?.ok},{status:sent&&ack?.ok?200:503});
+  if(r.ok && response.ok===true && response.result?.chat?.type==='private'
+     && String(response.result.chat.id)===batch.chat){
+   outcome='ack';
+  }else if(r.status===429 && response.ok===false && response.error_code===429 && !response.result){
+   const delay=response.parameters?.retry_after;
+   // The queue waits four minutes. Never retry before Telegram permits it.
+   if(delay===undefined || (Number.isSafeInteger(delay) && delay>=0 && delay<=240))outcome='retry';
+  }
+ }catch{
+  // Telegram may have accepted the request before the connection dropped.
+ }
+ const ack=await call(outcome,batch.claim).catch(()=>null);
+ const ok=outcome==='ack' && ack?.ok===true;
+ return Response.json({ok},{status:ok?200:503});
 }
 
 type PlanData={error?:string;teams?:{name:string;ref:string}[];name?:string;kind?:string;days?:string[];time?:string;today?:string;recent?:string[];token?:string;repeat?:boolean;day?:string;minutes?:number;title?:string;saved?:boolean;cancelled?:boolean};

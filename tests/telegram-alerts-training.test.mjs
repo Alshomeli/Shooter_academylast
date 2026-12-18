@@ -12,7 +12,7 @@ const mock=async (url,args)=>{
  const body=JSON.parse(args.body);
  if(url.includes('/shooter_alerts_v1')){
  if(body.p_op==='pending')return Response.json({reg:2,proof:1});
- if(body.p_op==='claim')return Response.json({chat:'44',claim:'fake',reg:2,proof:1,newreg:2,newproof:1});
+ if(body.p_op==='claim_v2')return Response.json({chat:'44',claim:'fake',reg:2,proof:1,newreg:2,newproof:1});
  ack=body.p_op;return Response.json({ok:true})}
  if(url.includes('generativelanguage.googleapis.com')){
    assert.ok(!JSON.stringify(body).includes('private'));
@@ -30,7 +30,7 @@ const mock=async (url,args)=>{
  if(url.includes('/shooter_rollcall_v1'))return Response.json({error:'expired'});
  if(url.includes('api.telegram.org')){
   if(body.reply_markup)for(const b of body.reply_markup.inline_keyboard.flat())if(!b.url)assert.ok(Buffer.byteLength(b.callback_data)<=64);
-  latest=body;if(body.chat_id==='44'){pushed++;if(!delivery)return new Response('{}',{status:429});return Response.json({ok:true,result:{chat:{id:44}}})}return Response.json({ok:true});
+  latest=body;if(body.chat_id==='44'){pushed++;if(!delivery)return Response.json({ok:false,error_code:429},{status:429});return Response.json({ok:true,result:{chat:{id:44,type:'private'}}})}return Response.json({ok:true});
  }
  throw Error('Unexpected request');
 };
