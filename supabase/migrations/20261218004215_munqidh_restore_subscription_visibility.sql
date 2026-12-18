@@ -1,0 +1,2 @@
+-- Restrict subscription reads; preserve existing write policies.
+alter policy select_subscriptions_authenticated on public.subscriptions using ((select internal.has_role(array['manager','accountant']::text[])) or ((select internal.has_role(array['parent']::text[])) and exists (select 1 from public.players p join public.parents pa on pa.id=p.parent_id where p.id=subscriptions.player_id and pa.user_id=(select auth.uid()))));
