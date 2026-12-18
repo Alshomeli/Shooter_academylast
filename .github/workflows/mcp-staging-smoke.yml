@@ -1,6 +1,11 @@
 name: Shooter test MCP integration
 on:
   workflow_dispatch:
+  push:
+    branches: [Staging-shooter]
+    paths:
+      - 'scripts/mcp-staging-smoke.mjs'
+      - '.github/workflows/mcp-staging-smoke.yml'
   pull_request:
     paths:
       - 'scripts/mcp-staging-smoke.mjs'
@@ -22,7 +27,7 @@ jobs:
       - run: node --check scripts/mcp-staging-smoke.mjs
       - run: node scripts/mcp-staging-smoke.mjs --public-only
   staging:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/Staging-shooter'
+    if: github.repository == 'Alshomeli/Shooter_academylast' && github.ref == 'refs/heads/Staging-shooter' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     needs: public-check
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -38,6 +43,7 @@ jobs:
       - name: Run staging-only MCP integration
         env:
           SHOOTER_TEST_PUBLISHABLE_KEY: ${{ secrets.SHOOTER_TEST_PUBLISHABLE_KEY }}
+          SHOOTER_TEST_QA172_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_QA172_MANAGER_PASSWORD }}
           SHOOTER_TEST_MANAGER_PASSWORD: ${{ secrets.SHOOTER_TEST_MANAGER_PASSWORD }}
           SHOOTER_TEST_ACCOUNTANT_PASSWORD: ${{ secrets.SHOOTER_TEST_ACCOUNTANT_PASSWORD }}
           SHOOTER_TEST_COACH_PASSWORD: ${{ secrets.SHOOTER_TEST_COACH_PASSWORD }}
