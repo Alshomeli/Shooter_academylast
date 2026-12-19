@@ -25,3 +25,7 @@ verify_jwt = true
 
 [functions.parent-register]
 verify_jwt = true
+
+# Meta sends signed webhooks without a Supabase session. Test-project lock in handler.
+[functions.whatsapp-manager-qa]
+verify_jwt = false
