@@ -6,7 +6,7 @@ export interface ContentItem { id: string; kind: ContentKind; payload: ContentPa
 export interface ContentRevision { id: number; version: number; payload: ContentPayload; sort_order: number; action: string; changed_at: string; changed_by: string | null; }
 const bucket = 'academy-content';
 
-function safeMediaUrl(value: string | undefined): string {
+export function safeMediaUrl(value: string | undefined): string {
   if (!value) return '';
   if (value.startsWith('/home/') && !value.includes('..')) return value;
   try { const url = new URL(value); return url.protocol === 'https:' ? value : ''; } catch { return ''; }

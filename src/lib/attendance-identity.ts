@@ -3,7 +3,7 @@ import type { Attendance } from '@/types';
 type Entry = Omit<Attendance, 'id'>;
 
 /** Linked sessions are unique per player even if a stale client has another date. */
-function attendanceKey(row: Entry): string {
+export function attendanceKey(row: Entry): string {
   const sessionId = row.sessionType === 'match' ? row.matchId : row.trainingId;
   return JSON.stringify([row.playerId, row.sessionType, sessionId ? 'linked' : 'date', sessionId || row.sessionDate]);
 }

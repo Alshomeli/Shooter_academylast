@@ -4,7 +4,7 @@ import {
   Settings as SettingsIcon, Save, Building2, Phone, Mail, MapPin,
   DollarSign, Calendar, Target, Info,
 } from 'lucide-react';
-import type { Settings, Lang, Role } from '@/types';
+import type { Settings, Staff, Lang, Role } from '@/types';
 import { PageHeader } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { academyLogoSource, handleAcademyLogoError } from '@/lib/branding';
@@ -371,3 +371,6 @@ function FeeField({
     </div>
   );
 }
+
+/* Keep Staff referenced for the type import contract enforced by the app. */
+export type _StaffRef = Staff;

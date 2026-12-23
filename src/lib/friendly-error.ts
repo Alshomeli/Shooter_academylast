@@ -1,5 +1,5 @@
 // Marks errors that were crafted for display and may be shown to users verbatim.
-function isFriendlyError(error: unknown): boolean {
+export function isFriendlyError(error: unknown): boolean {
   return error instanceof Error && (error as FriendlyError).friendly === true;
 }
 

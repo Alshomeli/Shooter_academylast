@@ -1,6 +1,6 @@
 import type { SyntheticEvent } from 'react';
 
-const DEFAULT_ACADEMY_LOGO = '/shooter-logo-transparent.png';
+export const DEFAULT_ACADEMY_LOGO = '/shooter-logo-transparent.png';
 
 export function academyLogoSource(value?: string): string {
   const source = value?.trim() || '';
