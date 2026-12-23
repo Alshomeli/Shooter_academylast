@@ -55,3 +55,14 @@ test('printed receipt retains archived names without current player or parent re
     cwd: new URL('..', import.meta.url), env: { ...process.env, TSX_TSCONFIG_PATH:'tsconfig.app.json' },
   });
 });
+
+test('styled payment template prints bilingual fields and the same amount in words', async () => {
+  const { receiptAmountInWords } = await import('../src/lib/receipt-amount-words.ts');
+  assert.equal(receiptAmountInWords('25.375', false), 'Bahraini dinars: twenty-five; fils: three hundred seventy-five');
+  assert.equal(receiptAmountInWords('25.375', true), 'دينار بحريني: خمسة وعشرون، فلس: ثلاثمئة وخمسة وسبعون');
+  assert.equal(receiptAmountInWords('0.005', false), 'Bahraini dinars: zero; fils: five');
+  assert.equal(receiptAmountInWords('1000.000', true), 'دينار بحريني: ألف، فلس: صفر');
+  assert.match(receipt, /receiptAmountInWords\(fixedAmount, ar\)/);
+  assert.match(receipt, /shooter-receipt-watermark/);
+  assert.match(css, /@page shooter-payment-receipt/);
+});
