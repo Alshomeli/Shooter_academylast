@@ -1,3 +1,5 @@
+import { AcademyShopDemo } from '@/components/AcademyShop';
+import { validShopProduct } from '@/lib/academy-shop';
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Save, Eye, Upload, History, Globe, Sparkles, Film } from 'lucide-react';
 import { StudioImagePicker } from '@/components/StudioImagePicker';
@@ -13,7 +15,7 @@ import '../academy-home.css';
 
 const kinds: {kind:ContentKind; ar:string; en:string}[] = [
   {kind:'news',ar:'الأخبار',en:'News'},{kind:'gallery',ar:'معرض الصور',en:'Gallery'},
-  {kind:'video',ar:'الفيديو',en:'Videos'},{kind:'coach',ar:'المدربون',en:'Coaches'},{kind:'contact',ar:'التواصل ولاعب الشهر',en:'Contact & featured player'},
+  {kind:'product',ar:'متجر الأكاديمية',en:'Academy shop'},{kind:'video',ar:'الفيديو',en:'Videos'},{kind:'coach',ar:'المدربون',en:'Coaches'},{kind:'contact',ar:'التواصل ولاعب الشهر',en:'Contact & featured player'},
 ];
 const contacts = ['instagram','tiktok','facebook','whatsapp','maps'];
 const box='rounded-xl border border-slate-200 bg-white p-4 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
@@ -26,6 +28,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   useEffect(()=>{
     if(studioScroll)document.getElementById(studioScroll.id)?.scrollIntoView({block:'nearest'});
   },[studioScroll]);
+  const [shopDemo,setShopDemo]=useState(false);
   const [kind,setKind]=useState<ContentKind>('news');
   const [items,setItems]=useState<ContentItem[]>([]);
   const [archivedItems,setArchivedItems]=useState<ContentItem[]>([]);
@@ -96,6 +99,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   };
   const save=async()=>{
     if(!selected) throw new Error('اختر محتوى أولًا.');
+    if(selected.kind==='product'&&!validShopProduct(selected.payload)) throw new Error(ar?'أكمل اسم المنتج والسعر الصحيح والفئة والتوافر قبل الحفظ.':'Enter a product name, valid price, category and availability before saving.');
     if(selected.kind!=='contact'&&!selected.payload.title?.trim()) throw new Error('العنوان مطلوب.');
     if(selected.kind==='contact'){
       const reviews=parentReviews();
@@ -283,7 +287,9 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
     </div>
     <nav className="flex flex-wrap gap-2" aria-label="أقسام المحتوى">{kinds.map(k=><button key={k.kind} disabled={busy} onClick={()=>{setKind(k.kind);setSelected(null);setPreview(null);setAiProposal('');setShowHistory(false);}} className={`${button} ${kind!==k.kind?'!bg-slate-600':''}`}>{ar?k.ar:k.en}</button>)}<button type="button" disabled={busy} className={`${button} !bg-slate-800 dark:!bg-slate-700`} onClick={()=>{setKind('news');setSelected({id:crypto.randomUUID(),kind:'news',payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setAiProposal('');setShowHistory(false);}}><Sparkles size={16}/>{ar?'المكونات / أدوات الكتابة الذكية':'Components / AI writing tools'}</button><button type="button" disabled={busy} className={`${button} !bg-slate-800 dark:!bg-slate-700`} onClick={()=>{setKind('video');setSelected({id:crypto.randomUUID(),kind:'video',payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setAiProposal('');setShowHistory(false);}}><Film size={16}/>{ar?'المكونات / أدوات إنشاء الفيديو':'Components / Video creation tools'}</button></nav>
     <div id="studio-content-editor" className="grid scroll-mt-24 gap-5 lg:grid-cols-[minmax(230px,1fr)_2fr]">
-      <div className={`${box} space-y-3`}><button className={`${button} w-full`} disabled={busy||loading||kind==='contact'&&items.some(i=>i.kind==='contact')} onClick={()=>{setSelected({id:crypto.randomUUID(),kind,payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setShowHistory(false);}}><Plus size={16}/>{ar?'إضافة محتوى':'Add content'}</button>
+      <div className={`${box} space-y-3`}><button className={`${button} w-full`} disabled={busy||loading||kind==='contact'&&items.some(i=>i.kind==='contact')} onClick={()=>{setSelected({id:crypto.randomUUID(),kind,payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setShowHistory(false);}}><Plus size={16}/>{kind==='product'?(ar?'إضافة منتج':'Add product'):(ar?'إضافة محتوى':'Add content')}</button>
+        {kind==='product'&&<button type="button" className={button} onClick={()=>setShopDemo(v=>!v)} aria-expanded={shopDemo}>{ar?'معاينة بمنتجات وهمية':'Preview sample products'}</button>}
+        {kind==='product'&&shopDemo&&<AcademyShopDemo lang={lang}/>}
         {loading?<p role="status">{ar?'جارٍ التحميل…':'Loading…'}</p>:items.filter(i=>i.kind===kind).map(i=><button className={`${input} text-start ${selected?.id===i.id?'!border-red-600':''}`} disabled={busy} key={i.id} onClick={()=>{setSelected({...i,payload:{...i.payload}});setIsNew(false);setPreview(null);setShowHistory(false);}}><b className="block truncate">{i.payload.title||'روابط التواصل'}</b><span className="text-xs">{published.some(p=>p.id===i.id)?'منشور':'مسودة / مخفي'} · {i.sort_order}</span></button>)}
         {!loading&&!items.some(i=>i.kind===kind)&&<p className="text-sm">{ar?'لا يوجد محتوى في هذا القسم.':'No content in this section.'}</p>}
       </div>
@@ -447,6 +453,16 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
           {field('title_en',kind==='coach'?'Coach Name (English) — optional':'Title (English) — optional')}
           <label className="block space-y-1"><span className="text-sm font-bold">{kind==='coach'?'نبذة المدرب':'الوصف / التعليق'}</span><textarea className={input} rows={4} maxLength={6000} disabled={busy} value={selected.payload.body||''} onChange={e=>setField('body',e.target.value)}/></label>
           <label className="block space-y-1"><span className="text-sm font-bold">{kind==='coach'?'Coach Bio (English) — optional':'Description / Caption (English) — optional'}</span><textarea className={input} rows={4} maxLength={6000} disabled={busy} value={selected.payload.body_en||''} onChange={e=>setField('body_en',e.target.value)}/></label>
+          {kind==='product'&&<>
+            {field('price_bhd',ar?'السعر بالدينار البحريني':'Price in Bahraini dinars')}
+            {field('sizes',ar?'المقاسات (اختياري)':'Sizes (optional)')}
+            <label className="block space-y-1"><span>{ar?'الفئة':'Category'}</span><select className={input} value={selected.payload.category||''} disabled={busy} onChange={e=>setField('category',e.target.value)}>
+              <option value="">{ar?'اختر فئة':'Choose a category'}</option><option value="clothing">{ar?'ملابس':'Clothing'}</option><option value="equipment">{ar?'معدات':'Equipment'}</option><option value="other">{ar?'أخرى':'Other'}</option>
+            </select></label>
+            <label className="block space-y-1"><span>{ar?'التوافر':'Availability'}</span><select className={input} value={selected.payload.availability||''} disabled={busy} onChange={e=>setField('availability',e.target.value)}>
+              <option value="">{ar?'اختر التوافر':'Choose availability'}</option><option value="available">{ar?'متوفر':'Available'}</option><option value="unavailable">{ar?'غير متوفر':'Unavailable'}</option>
+            </select></label>
+          </>}
           {kind==='news'&&field('date','تاريخ الخبر','date')}
           {kind==='news'&&<section className="rounded-xl border border-red-300 dark:border-red-800 p-3 space-y-3">
             <div><h4 className="font-black flex items-center gap-2"><Sparkles size={17}/>{ar?'مساعد صياغة الخبر لمحركات البحث':'SEO news writing assistant'}</h4>
@@ -485,7 +501,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
             {ar?'حذف المسودة':'Delete draft'}
           </button>}
         {preview&&<article className="space-y-2 rounded-xl border border-red-200 p-4"><h3 className="font-black">معاينة — غير منشورة</h3>{preview.payload.image&&<img className="max-h-80 w-full object-contain" src={preview.payload.image} alt={preview.payload.alt||preview.payload.title}/>}
-        {preview.payload.featured_enabled!=='false'&&preview.payload.featured_image&&<div className="academy-home"><section className="ah-hero ah-hero-featured ah-featured-preview" aria-label="معاينة واجهة لاعب الشهر"><img className="ah-hero-image" src="/parent-hero.png" alt="خلفية واجهة الأكاديمية"/><div className="ah-hero-shade"/><img className="ah-featured-cutout" style={featuredImageStyle(preview.payload)} src={preview.payload.featured_image} alt={preview.payload.featured_name||'لاعب الشهر'}/><div className="ah-hero-content"><p className="ah-eyebrow">شغف اليوم. أبطال الغد.</p><h2 className="ah-preview-heading">هنا تبدأ رحلتك الكروية</h2><aside className="ah-featured-honor"><span>{preview.payload.featured_heading||'لاعب الشهر'}</span><strong>{preview.payload.featured_name}</strong><p>{preview.payload.featured_body}</p></aside></div></section></div>} {preview.payload.video&&<video className="max-h-80 w-full" controls playsInline src={preview.payload.video} poster={preview.payload.poster}/>}<h4 className="font-bold">{preview.payload.title}</h4><p className="whitespace-pre-wrap">{preview.payload.body}</p>{kind==='contact'&&contacts.map(c=><p className="break-all" key={c}>{c}: {preview.payload[c]}</p>)}{(preview.payload.title_en||preview.payload.body_en||preview.payload.featured_heading_en||preview.payload.featured_body_en)&&<section lang="en" dir="ltr" className="rounded-xl border border-slate-400 p-3 text-start"><h4 className="font-bold">English text preview</h4><strong>{preview.payload.title_en||preview.payload.featured_heading_en}</strong><p>{preview.payload.body_en||preview.payload.featured_body_en}</p></section>}</article>}
+        {preview.payload.featured_enabled!=='false'&&preview.payload.featured_image&&<div className="academy-home"><section className="ah-hero ah-hero-featured ah-featured-preview" aria-label="معاينة واجهة لاعب الشهر"><img className="ah-hero-image" src="/parent-hero.png" alt="خلفية واجهة الأكاديمية"/><div className="ah-hero-shade"/><img className="ah-featured-cutout" style={featuredImageStyle(preview.payload)} src={preview.payload.featured_image} alt={preview.payload.featured_name||'لاعب الشهر'}/><div className="ah-hero-content"><p className="ah-eyebrow">شغف اليوم. أبطال الغد.</p><h2 className="ah-preview-heading">هنا تبدأ رحلتك الكروية</h2><aside className="ah-featured-honor"><span>{preview.payload.featured_heading||'لاعب الشهر'}</span><strong>{preview.payload.featured_name}</strong><p>{preview.payload.featured_body}</p></aside></div></section></div>} {preview.payload.video&&<video className="max-h-80 w-full" controls playsInline src={preview.payload.video} poster={preview.payload.poster}/>}<h4 className="font-bold">{preview.payload.title}</h4>{preview.kind==='product'&&<p className="font-bold">{preview.payload.price_bhd} BHD · {preview.payload.sizes}</p>}<p className="whitespace-pre-wrap">{preview.payload.body}</p>{kind==='contact'&&contacts.map(c=><p className="break-all" key={c}>{c}: {preview.payload[c]}</p>)}{(preview.payload.title_en||preview.payload.body_en||preview.payload.featured_heading_en||preview.payload.featured_body_en)&&<section lang="en" dir="ltr" className="rounded-xl border border-slate-400 p-3 text-start"><h4 className="font-bold">English text preview</h4><strong>{preview.payload.title_en||preview.payload.featured_heading_en}</strong><p>{preview.payload.body_en||preview.payload.featured_body_en}</p></section>}</article>}
         {showHistory&&<div className="space-y-2"><h3 className="font-bold">النسخ السابقة — الاسترجاع يحفظ كمسودة</h3>{history.map(h=><div key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2"><span>نسخة {h.version} · {new Date(h.changed_at).toLocaleString('ar-BH')} · {h.action} · {h.changed_by ? staff.find(s=>s.userId===h.changed_by)?.name || 'الإدارة' : 'محتوى أولي'}</span><button className={button} disabled={busy} onClick={()=>void run(async()=>{const saved=await saveContent({...selected,payload:h.payload,sort_order:h.sort_order},false);setPreview(null);setSelected(saved);setHistory(await readContentHistory(selected.id));await reload();setMessage('تم استرجاع النسخة كمسودة. اضغط نشر لاعتمادها.');})}>استرجاع كمسودة</button></div>)}</div>}
       </div>:<div className={box}>اختر محتوى للتعديل، أو أضف محتوى جديدًا.</div>}
     </div>

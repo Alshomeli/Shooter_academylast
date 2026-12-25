@@ -1,6 +1,6 @@
 import { supabase } from './supabase.ts';
 
-export type ContentKind = 'news' | 'gallery' | 'video' | 'coach' | 'contact';
+export type ContentKind = 'news' | 'gallery' | 'video' | 'coach' | 'contact' | 'product';
 export type ContentPayload = Record<string, string>;
 export interface ContentItem { id: string; kind: ContentKind; payload: ContentPayload; sort_order: number; version: number; updated_at?: string; archived_at?: string | null; published_at?: string; }
 export interface ContentRevision { id: number; version: number; payload: ContentPayload; sort_order: number; action: string; changed_at: string; changed_by: string | null; }
@@ -41,7 +41,13 @@ export async function resolveContentMedia(items: ContentItem[]): Promise<Content
 }
 
 export async function readPublicContent(): Promise<ContentItem[]> {
-  const { data, error } = await supabase.from('academy_content_public').select('id,kind,payload,sort_order,published_at').order('sort_order').order('id');
+  const { data, error } = await supabase.from('academy_content_public').select('id,kind,payload,sort_order,published_at').neq('kind','product').order('sort_order').order('id');
+  if (error) throw error;
+  return resolveContentMedia(data as ContentItem[]);
+}
+export async function readPublishedShopProducts(): Promise<ContentItem[]> {
+  const { data,error } = await supabase.from('academy_content_public')
+    .select('id,kind,payload,sort_order,published_at').eq('kind','product').order('sort_order').order('id').limit(48);
   if (error) throw error;
   return resolveContentMedia(data as ContentItem[]);
 }
