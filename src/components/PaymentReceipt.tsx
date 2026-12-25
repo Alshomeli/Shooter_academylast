@@ -1,6 +1,7 @@
 import { Printer } from 'lucide-react';
 import type { Lang, Parent, Player, Settings, Subscription, Transaction } from '@/types';
 import { paymentMethodLabel } from '@/lib/i18n';
+import { receiptAmountInWords } from '@/lib/receipt-amount-words';
 
 type Props = {
   subscription: Subscription;
@@ -32,46 +33,59 @@ export function PaymentReceipt({ subscription, transactions, players, parents, s
   ];
   const brandName = settings?.name?.trim() || 'SHOOTER ACADEMY';
   const academyLogo = '/شعار_أكاديمية_شوتر_ثلاثي_الأبعاد copy 2.png';
+  const fixedAmount = subscription.amount.toFixed(3);
+  const playerName = subscription.playerNameSnapshot || tx?.playerNameSnapshot || player?.name || subscription.playerId;
+  const phone = settings?.phone?.trim() || '32287776';
+  const email = settings?.email?.trim() || 'shooter.academy.bh@gmail.com';
   return (
     <div className="receipt-overlay fixed inset-0 z-50 bg-black/50 p-4 overflow-y-auto" dir={ar ? 'rtl' : 'ltr'}>
-      <div className="receipt-print-root w-full max-w-5xl mx-auto bg-white rounded-2xl shadow-xl">
-        <div className="receipt-content p-4 sm:p-6 text-slate-900">
-          <div className="flex flex-wrap sm:flex-nowrap justify-between gap-3 pb-3 border-b-2 border-red-700">
-            <div className="flex items-center gap-3">
-              <img src={academyLogo} alt={brandName} className="h-12 w-12 sm:h-14 sm:w-14 object-contain" />
-              <div>
-                <div className="text-lg sm:text-xl font-black text-red-700">{brandName}</div>
-                <div className="text-xs font-bold text-slate-500">{ar ? 'إيصال استلام' : 'RECEIPT'}</div>
-                {(settings?.phone || settings?.email) && <div className="mt-1 text-[10px] text-slate-400">{[settings.phone, settings.email].filter(Boolean).join(' · ')}</div>}
-              </div>
+      <div className="receipt-print-root shooter-receipt-sheet w-full max-w-3xl mx-auto bg-white rounded-lg shadow-xl">
+        <div className="receipt-content shooter-receipt text-slate-900" dir="ltr">
+          <header className="shooter-receipt-header">
+            <img src={academyLogo} alt={brandName} />
+            <div className="shooter-receipt-brand">
+              <span lang="ar" dir="rtl">أكاديمية شوتر لكرة القدم</span>
+              <strong>SHOOTER ACADEMY BAHRAIN</strong>
             </div>
-            <div className="text-xs text-end"><div><b>{ar ? 'رقم الإيصال:' : 'Receipt No:'}</b> {number}</div><div><b>{ar ? 'التاريخ:' : 'Date:'}</b> {date}</div></div>
+            <div className="shooter-receipt-badge"><span lang="ar">فاتورة</span><strong>RECEIPT</strong></div>
+          </header>
+          <div className="shooter-receipt-contacts">
+            <span>CR: 99710-1</span><span>PHONE: {phone}</span><span>EMAIL: {email}</span>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 py-3 text-sm">
-            <Field label={ar ? 'استلمنا من' : 'Received from'} value={payer} />
-            <Field label={ar ? 'عن اللاعب' : 'For player'} value={subscription.playerNameSnapshot || tx?.playerNameSnapshot || player?.name || subscription.playerId} />
-            <Field label={ar ? 'المبلغ' : 'Amount'} value={subscription.amount.toFixed(3) + ' BHD'} />
-            <Field label={ar ? 'طريقة الدفع' : 'Payment method'} value={paymentMethodLabel(subscription.paymentMethod || 'cash', lang)} />
-          </div>
-          <div className="py-2 border-t text-xs text-slate-600 space-y-1">
-            <div><b>{ar ? 'البيان:' : 'For:'}</b> {ar ? 'سداد اشتراك الأكاديمية' : 'Academy subscription payment'}</div>
-            <div><b>{ar ? 'فترة الاشتراك:' : 'Subscription period:'}</b> {subscription.startDate} - {subscription.endDate}</div>
-            <div><b>{ar ? 'مرجع العملية:' : 'Transaction reference:'}</b> <span dir="ltr">{rawReference}</span></div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 py-2 border-t text-xs">
-            {methodChecks.map((item) => (
-              <div key={item.key} className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 p-2 bg-white">
-                <span className="inline-flex h-4 w-4 items-center justify-center border border-slate-500 text-[10px] font-black">{item.checked ? '✓' : ''}</span>
-                <span>{ar ? item.labelAr : item.labelEn}</span>
-              </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-8 pt-7 text-xs text-center"><div className="border-t pt-2">{ar ? 'توقيع المستلم' : 'Receiver signature'}</div><div className="border-t pt-2">{ar ? 'توقيع الدافع' : 'Payer signature'}</div></div>
-          {(settings?.phone || settings?.email || settings?.address) && (
-            <div className="mt-3 border-t pt-2 text-center text-[10px] text-slate-400">
-              {[settings?.phone, settings?.email, settings?.address].filter(Boolean).join(' · ')}
+          <div className="shooter-receipt-body">
+            <img className="shooter-receipt-watermark" src={academyLogo} alt="" aria-hidden="true" />
+            <div className="shooter-receipt-numbers">
+              <Field en="No." ar="الرقم" value={number} />
+              <Field en="Date" ar="التاريخ" value={date} />
             </div>
-          )}
+            <Field en="Received from" ar="استلمنا من" value={payer} />
+            <Field en="Amount (BHD)" ar="المبلغ بالدينار البحريني" value={fixedAmount + ' BHD'} highlight />
+            <Field en="Amount in words" ar="مبلغ وقدره كتابةً" value={receiptAmountInWords(fixedAmount, ar)} />
+            <div className="shooter-receipt-method">
+              <strong>Payment method</strong>
+              <div className="shooter-receipt-options">
+                {[methodChecks[1], methodChecks[0], methodChecks[2]].map((item) => (
+                  <span key={item.key}>
+                    <span className="shooter-receipt-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>
+                    {ar ? item.labelAr : item.labelEn}
+                  </span>
+                ))}
+              </div>
+              <span lang="ar" dir="rtl">طريقة الدفع</span>
+            </div>
+          </div>
+          <div className="shooter-receipt-signatures">
+            <div><span>Signature</span><span lang="ar" dir="rtl">التوقيع</span></div>
+            <div><span>Receiver’s signature</span><span lang="ar" dir="rtl">توقيع المستلم</span></div>
+          </div>
+          <dl className="shooter-receipt-details" dir={ar ? 'rtl' : 'ltr'}>
+            <div><dt>{ar ? 'عن اللاعب:' : 'For player:'}</dt><dd dir="auto">{playerName}</dd></div>
+            <div><dt>{ar ? 'البيان:' : 'For:'}</dt><dd>{ar ? 'سداد اشتراك الأكاديمية' : 'Academy subscription payment'}</dd></div>
+            <div><dt>{ar ? 'فترة الاشتراك:' : 'Subscription period:'}</dt><dd dir="ltr">{subscription.startDate} - {subscription.endDate}</dd></div>
+            <div><dt>{ar ? 'طريقة الدفع:' : 'Payment method:'}</dt><dd>{paymentMethodLabel(method, lang)}</dd></div>
+            <div><dt>{ar ? 'مرجع العملية:' : 'Transaction reference:'}</dt><dd dir="ltr">{rawReference}</dd></div>
+            {settings?.address && <div><dt>{ar ? 'العنوان:' : 'Address:'}</dt><dd dir="auto">{settings.address}</dd></div>}
+          </dl>
         </div>
         <div className="receipt-no-print flex justify-end gap-2 p-4 border-t">
           <button onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold">{ar ? 'إغلاق' : 'Close'}</button>
@@ -87,4 +101,12 @@ export function PaymentReceipt({ subscription, transactions, players, parents, s
     </div>
   );
 }
-function Field({label,value}:{label:string;value:string}) { return <div className="p-3 rounded-xl bg-slate-50"><span className="block text-xs text-slate-500">{label}</span><strong>{value}</strong></div>; }
+function Field({ en, ar, value, highlight = false }: { en: string; ar: string; value: string; highlight?: boolean }) {
+  return (
+    <div className={highlight ? 'shooter-receipt-field shooter-receipt-amount' : 'shooter-receipt-field'}>
+      <strong>{en}</strong>
+      <span className="shooter-receipt-value" dir="auto">{value}</span>
+      <span lang="ar" dir="rtl">{ar}</span>
+    </div>
+  );
+}
