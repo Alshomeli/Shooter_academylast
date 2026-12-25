@@ -368,20 +368,20 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
           <h3 className="text-sm font-black text-slate-900 dark:text-white mb-4">{t.quickSummary}</h3>
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-900/20">
-              <p className="text-[11px] font-bold text-red-600 dark:text-red-400">{t.overdue}</p>
-              <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{reminders.filter((r) => r.status === 'overdue').length}</p>
+              <p className="text-xs leading-snug font-bold text-slate-800 dark:text-slate-100">{t.overdue}</p>
+              <p className="text-lg sm:text-xl break-words leading-tight font-black tabular-nums text-slate-900 dark:text-white mt-1">{reminders.filter((r) => r.status === 'overdue').length}</p>
             </div>
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20">
-              <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">{t.expiring}</p>
-              <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{reminders.filter((r) => r.status === 'expiring').length}</p>
+              <p className="text-xs leading-snug font-bold text-slate-800 dark:text-slate-100">{t.expiring}</p>
+              <p className="text-lg sm:text-xl break-words leading-tight font-black tabular-nums text-slate-900 dark:text-white mt-1">{reminders.filter((r) => r.status === 'expiring').length}</p>
             </div>
             <div className="p-3 rounded-xl bg-brand-50 dark:bg-brand-900/20">
-              <p className="text-[11px] font-bold text-brand-600 dark:text-brand-400">{t.dueAmounts}</p>
-              <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{reminders.filter(r => r.subscription.status === 'unpaid').reduce((s, r) => s + r.subscription.amount, 0)} {t.currency}</p>
+              <p className="text-xs leading-snug font-bold text-slate-800 dark:text-slate-100">{t.dueAmounts}</p>
+              <p className="text-lg sm:text-xl break-words leading-tight font-black tabular-nums text-slate-900 dark:text-white mt-1">{reminders.filter(r => r.subscription.status === 'unpaid').reduce((s, r) => s + r.subscription.amount, 0)} {t.currency}</p>
             </div>
             <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-900/20">
-              <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400">{t.collectionRate}</p>
-              <p className="text-xl font-black text-slate-900 dark:text-white mt-1">
+              <p className="text-xs leading-snug font-bold text-slate-800 dark:text-slate-100">{t.collectionRate}</p>
+              <p className="text-lg sm:text-xl break-words leading-tight font-black tabular-nums text-slate-900 dark:text-white mt-1">
                 {subscriptions.length > 0 ? Math.round((subscriptions.filter((s) => s.status === 'paid').length / subscriptions.length) * 100) : 0}%
               </p>
             </div>

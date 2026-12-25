@@ -90,9 +90,9 @@ export function StatCard({ icon, label, value, sublabel, color = 'emerald', onCl
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">{label}</p>
-          <p className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">{value}</p>
-          {sublabel && <p className="text-[11px] text-slate-400 mt-1 font-semibold">{sublabel}</p>}
+          <p className="text-sm leading-snug font-bold text-slate-700 dark:text-slate-200 mb-1.5">{label}</p>
+          <p className="text-xl sm:text-2xl leading-tight break-words font-black tabular-nums text-slate-900 dark:text-white tracking-tight">{value}</p>
+          {sublabel && <p className="text-xs leading-snug text-slate-700 dark:text-slate-200 mt-1 font-semibold">{sublabel}</p>}
         </div>
         <div className={`shrink-0 w-11 h-11 rounded-xl bg-gradient-to-br ${colorMap[color]} flex items-center justify-center text-white shadow-lg`}>
           {icon}

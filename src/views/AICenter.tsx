@@ -20,14 +20,12 @@ interface AICenterProps {
   attendance: Attendance[];
   evaluations: PlayerEvaluation[];
   activeRole: Role;
-  canShowMunqidh: boolean;
   onRefresh: () => Promise<void>;
   lang: Lang;
 }
 
-export function AICenter({ players, subscriptions, transactions, matches, trainings, evaluations, activeRole, canShowMunqidh, lang, onRefresh }: AICenterProps) {
+export function AICenter({ players, subscriptions, transactions, matches, trainings, evaluations, activeRole, lang, onRefresh }: AICenterProps) {
   const t = tr(lang);
-  const openMunqidh = () => window.dispatchEvent(new Event('shooter:open-munqidh'));
   const [documentedIds, setDocumentedIds] = useState<string[] | null>(null);
   useEffect(() => {
     let active = true;
@@ -39,9 +37,7 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
   }, [activeRole]);
   return (
     <div className="space-y-6" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <PageHeader title={t.aiCenter} subtitle="مساعد ذكي لتحليل بيانات الأكاديمية واتخاذ القرارات">
-        {canShowMunqidh && <button type="button" onClick={openMunqidh} className="rounded-xl bg-teal-700 px-4 py-2 text-white">{lang === 'ar' ? 'المنقذ الذكي' : 'Smart Munqidh'}</button>}
-      </PageHeader>
+      <PageHeader title={t.aiCenter} subtitle="مساعد ذكي لتحليل بيانات الأكاديمية واتخاذ القرارات" />
 
       <AIInsights players={players} subscriptions={subscriptions} transactions={transactions} matches={matches} trainings={trainings} documentedIds={documentedIds} evaluations={evaluations} currency={t.currency} />
 
@@ -49,9 +45,6 @@ export function AICenter({ players, subscriptions, transactions, matches, traini
 
       <AIOperationsPanel activeRole={activeRole} lang={lang} subscriptions={subscriptions} players={players} evaluations={evaluations} trainings={trainings} matches={matches} onCompleted={onRefresh} />
 
-      {canShowMunqidh && <button type="button" onClick={openMunqidh} className="w-full rounded-xl bg-teal-700 p-4 text-white font-bold">
-        {lang === 'ar' ? 'افتح المنقذ الذكي للمحادثة' : 'Open Smart Munqidh chat'}
-      </button>}
     </div>
   );
 }

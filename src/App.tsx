@@ -6,7 +6,6 @@ import { db, prefs, signOut, isRegistering } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import type { Session } from '@supabase/supabase-js';
 import { tr } from '@/lib/i18n';
-import { canDisplayMunqidh } from '@/lib/munqidh-routing';
 import { friendlyError } from '@/lib/friendly-error';
 import { getInitialTab, getPostLoginTab, getTabUrl } from '@/lib/navigation';
 import { LegalPage } from '@/views/LegalPage';
@@ -573,7 +572,6 @@ export default function App() {
   }, [currentUser, data.staff, data.teams]);
 
   // Both the floating chat and its AI Center shortcuts belong to the manager portal.
-  const canShowMunqidh = canDisplayMunqidh(currentUser?.role, activeRole);
 
   const renderView = () => {
     switch (safeCurrentTab) {
@@ -606,7 +604,7 @@ export default function App() {
       case 'mobile':
         return <MobileView players={data.players} teams={data.teams} staff={data.staff} subscriptions={data.subscriptions} transactions={data.transactions} trainings={data.trainings} matches={data.matches} activeRole={activeRole} lang={lang} />;
       case 'ai-center':
-        return <AICenter canShowMunqidh={canShowMunqidh} players={data.players} subscriptions={data.subscriptions} transactions={data.transactions} staff={data.staff} teams={data.teams} matches={data.matches} trainings={data.trainings} tournaments={data.tournaments} parents={data.parents} attendance={data.attendance} evaluations={data.evaluations} activeRole={activeRole} lang={lang} onRefresh={loadAllData} />;
+        return <AICenter players={data.players} subscriptions={data.subscriptions} transactions={data.transactions} staff={data.staff} teams={data.teams} matches={data.matches} trainings={data.trainings} tournaments={data.tournaments} parents={data.parents} attendance={data.attendance} evaluations={data.evaluations} activeRole={activeRole} lang={lang} onRefresh={loadAllData} />;
       case 'messages':
         return <Messages players={data.players} teams={data.teams} parents={data.parents} benefitIban={data.settings?.benefitIban} subscriptions={data.subscriptions} activeRole={activeRole} lang={lang} />;
       case 'site-content':
@@ -860,10 +858,6 @@ export default function App() {
             </ErrorBoundary>
           </div>
         </main>
-        {canShowMunqidh &&
-          <ErrorBoundary key={'voice:'+currentUser.authUserId+':'+activeRole+':'+lang} lang={lang}>
-            <Suspense fallback={null}><Munqidh role={activeRole} ar={lang==='ar'}/></Suspense>
-          </ErrorBoundary>}
       </div>
     </div>
   );
@@ -879,7 +873,6 @@ function supabaseUnsubscribe(channel: ReturnType<typeof db.subscribe>) {
 
 
 
-const Munqidh = lazy(() => import('@/components/Munqidh'));
 
 function ReturnToPublicHome() {
   useEffect(() => { window.location.replace('/'); }, []);
