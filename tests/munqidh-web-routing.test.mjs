@@ -35,11 +35,12 @@ test('only the manager account in the manager portal can open Munqidh', () => {
   }
 });
 
-test('floating chat and both AI Center shortcuts use the same visibility decision', () => {
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-  const center = readFileSync(new URL('../src/views/AICenter.tsx', import.meta.url), 'utf8');
-  assert.match(app, /const canShowMunqidh = canDisplayMunqidh\(currentUser\?\.role, activeRole\)/);
-  assert.match(app, /\{canShowMunqidh &&\s*<ErrorBoundary[^]*?<Munqidh role=/);
-  assert.match(app, /<AICenter canShowMunqidh=\{canShowMunqidh\}/);
-  assert.equal((center.match(/canShowMunqidh && <button[^>]*onClick=\{openMunqidh\}/g) ?? []).length, 2);
+test('Munqidh no longer mounts on the site while usual AI remains available', () => {
+ const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+ const center = readFileSync(new URL('../src/views/AICenter.tsx', import.meta.url), 'utf8');
+ assert.doesNotMatch(app+center, /canShowMunqidh|<Munqidh|shooter:open-munqidh|components\/Munqidh/);
+ assert.match(app, /<ContextualShooterAI/);
+ assert.match(app, /<AICenter/);
+ assert.match(center, /<AIOperationsPanel/);
+ assert.match(center, /<AIInsights/);
 });
