@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useState, useMemo, useDeferredValue, type FormEvent } from 'react';
 import {
   UsersRound, Plus, Search, Phone, Mail, Edit2, Trash2, Eye, MessageSquare, UserPlus, ShieldCheck,
@@ -152,7 +153,7 @@ export function Parents({ parents, players, teams, subscriptions, onParentsChang
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((p) => {
+          {filtered.map((p, index) => {
             const kids = childrenOf(p.id);
             return (
               <div
@@ -161,6 +162,7 @@ export function Parents({ parents, players, teams, subscriptions, onParentsChang
               >
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3 min-w-0">
+                    <ListNumber index={index} lang={lang} />
                     <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center text-xl shrink-0">
                       {p.avatarUrl || '👤'}
                     </div>
@@ -537,13 +539,14 @@ function ParentDetail({
           </div>
         ) : (
           <div className="space-y-2">
-            {children.map((kid) => {
+            {children.map((kid, index) => {
               const sub = subOf(kid.id);
               return (
                 <div
                   key={kid.id}
                   className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50"
                 >
+                  <ListNumber index={index} lang={lang} />
                   <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center text-white font-black text-sm shrink-0">
                     #{kid.jerseyNumber}
                   </div>

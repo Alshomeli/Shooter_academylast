@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ShieldCheck, CheckCircle, XCircle, Clock, UserPlus, Search, AlertCircle, Loader2,
@@ -149,11 +150,12 @@ export function Approvals({ staff, onStaffChange, onRefresh, activeRole, lang }:
         </div>
         {applications.filter(a => a.status !== 'draft').length === 0 ? (
           <div className="rounded-2xl border border-slate-100 bg-white p-5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">{isAr ? 'لا توجد طلبات موظفين حالياً.' : 'No staff applications yet.'}</div>
-        ) : applications.filter(a => a.status !== 'draft').map(app => (
+        ) : applications.filter(a => a.status !== 'draft').map((app, index) => (
           <div key={app.id} className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <ListNumber index={index} lang={lang} />
                   <p className="font-black text-slate-900 dark:text-white">{app.fullName}</p>
                   <Badge color={app.status === 'approved' ? 'emerald' : app.status === 'rejected' ? 'red' : app.status === 'needs_info' ? 'amber' : 'blue'}>{staffApplicationStatus(app.status)}</Badge>
                   <Badge color="blue">{roleLabel(app.requestedRole, lang)}</Badge>
@@ -257,7 +259,7 @@ export function Approvals({ staff, onStaffChange, onRefresh, activeRole, lang }:
         />
       ) : (
         <div className="space-y-3">
-          {filtered.map((member) => (
+          {filtered.map((member, index) => (
             <div key={member.id} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 shadow-sm">
               <div className="flex items-start gap-4">
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-white shrink-0 ${
@@ -271,6 +273,7 @@ export function Approvals({ staff, onStaffChange, onRefresh, activeRole, lang }:
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <ListNumber index={index} lang={lang} />
                     <p className="text-sm font-black text-slate-900 dark:text-white">{member.name}</p>
                     {statusBadge(member.status)}
                     <Badge color="blue">{roleLabel(member.role, lang)}</Badge>

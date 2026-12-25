@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { canAssignCategory, categoryPlayers } from '@/lib/goalkeepers';
 import { useState, useMemo, useEffect, useDeferredValue, type FormEvent } from 'react';
 import {
@@ -161,7 +162,7 @@ export function Players({ account, players, parents, teams, evaluations, onPlaye
         <EmptyState icon={<Users className="h-8 w-8" />} title={isAr ? 'لا يوجد لاعبون مطابقون' : 'No matching players'} subtitle={isAr ? 'جرّب تعديل الفلاتر أو أضف لاعباً جديداً' : 'Try adjusting filters or add a new player'} />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((p) => (
+          {filtered.map((p, index) => (
             <div key={p.id} className="relative bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 pt-14 pb-4 px-4 shadow-sm hover:shadow-md transition-shadow group mt-7">
               {/* Player photo / jersey fallback — floats above the card top edge */}
               <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-10">
@@ -176,13 +177,13 @@ export function Players({ account, players, parents, teams, evaluations, onPlaye
                   />
                 ) : (
                   <div className="w-14 h-14 rounded-full bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center text-white font-black text-base shadow-lg shadow-brand-600/30 border-2 border-white dark:border-slate-900">
-                    #{p.jerseyNumber}
+                    {p.jerseyNumber > 0 ? `#${p.jerseyNumber}` : '—'}
                   </div>
                 )}
               </div>
               <div className="flex items-start justify-between mb-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-black text-slate-900 dark:text-white truncate text-center">{p.name}</p>
+                  <p className="text-sm font-black text-slate-900 dark:text-white truncate text-center"><span className="me-1.5"><ListNumber index={index} lang={lang} /></span>{p.name}</p>
                   <p className="text-[11px] text-slate-400 mt-0.5 text-center">{teamName(p.teamId)}</p>
                 </div>
               </div>
@@ -288,7 +289,7 @@ function PlayerForm({ player, parents, teams, players, activeRole, onSave, onClo
     name: player?.name || '',
     birthDate: player?.birthDate || '',
     bloodType: player?.bloodType || BLOOD_TYPES[0],
-    jerseyNumber: player?.jerseyNumber || 1,
+    jerseyNumber: player?.jerseyNumber ?? 0,
     position: player?.position || POSITIONS[0],
     teamId: player ? player.teamId : teams.find(tm => canAssignCategory(tm))?.id || '',
     parentName: player?.parentName || '',
@@ -312,11 +313,16 @@ function PlayerForm({ player, parents, teams, players, activeRole, onSave, onClo
     if (!teamCheck.valid) e2.teamId = teamCheck.message!;
     const parentCheck = validatePlayerParentLink(form.parentId, parents.map(p => p.id), player?.parentId, lang);
     if (!parentCheck.valid) e2.parentId = parentCheck.message!;
-    const jerseyCheck = validateNumber(form.jerseyNumber, 1, 99, t.jerseyNumber);
-    if (!jerseyCheck.valid) e2.jerseyNumber = jerseyCheck.message!;
-    else {
-      const uniqueCheck = validateJerseyUnique(form.jerseyNumber, players.filter(p => p.teamId === form.teamId), player?.id);
-      if (!uniqueCheck.valid) e2.jerseyNumber = uniqueCheck.message!;
+    if (form.jerseyNumber !== 0) {
+      const jerseyCheck = validateNumber(form.jerseyNumber, 1, 99, t.jerseyNumber);
+      if (!Number.isInteger(form.jerseyNumber)) {
+        e2.jerseyNumber = isAr ? 'أدخل رقمًا صحيحًا للقميص.' : 'Enter a whole jersey number.';
+      } else if (!jerseyCheck.valid) {
+        e2.jerseyNumber = jerseyCheck.message!;
+      } else {
+        const uniqueCheck = validateJerseyUnique(form.jerseyNumber, players.filter(p => p.teamId === form.teamId), player?.id);
+        if (!uniqueCheck.valid) e2.jerseyNumber = uniqueCheck.message!;
+      }
     }
     const phoneCheck = validatePhone(form.parentPhone);
     if (!phoneCheck.valid) e2.parentPhone = phoneCheck.message!;
@@ -349,8 +355,8 @@ function PlayerForm({ player, parents, teams, players, activeRole, onSave, onClo
           <FormField label={t.birthDate}>
             <input type="date" required max={new Date().toISOString().slice(0, 10)} value={form.birthDate} onChange={(e) => setForm({ ...form, birthDate: e.target.value })} className={inputCls} />
           </FormField>
-          <FormField label={t.jerseyNumber} error={errors.jerseyNumber}>
-            <input type="number" min={1} max={99} value={form.jerseyNumber} onChange={(e) => { setForm({ ...form, jerseyNumber: parseInt(e.target.value) || 1 }); setErrors((p) => ({ ...p, jerseyNumber: '' })); }} className={`${inputCls} ${errors.jerseyNumber ? 'border-red-400 ring-1 ring-red-400' : ''}`} />
+          <FormField label={isAr ? `${t.jerseyNumber} (اختياري)` : `${t.jerseyNumber} (optional)`} error={errors.jerseyNumber}>
+            <input type="number" min={1} max={99} step={1} value={form.jerseyNumber || ''} onChange={(e) => { setForm({ ...form, jerseyNumber: Number(e.target.value) }); setErrors((p) => ({ ...p, jerseyNumber: '' })); }} className={`${inputCls} ${errors.jerseyNumber ? 'border-red-400 ring-1 ring-red-400' : ''}`} />
           </FormField>
           <FormField label={t.position}>
             <select value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} className={inputCls}>
@@ -435,7 +441,7 @@ function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFile
           <img src={photoUrl} alt={player.name} onError={() => setFailedPhotoUrl(photoUrl)} className="h-24 w-24 sm:h-28 sm:w-28 shrink-0 rounded-2xl object-cover border-2 border-white dark:border-slate-700 shadow-md" />
         ) : (
           <div className="w-24 h-24 shrink-0 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center text-white font-black text-2xl">
-            #{player.jerseyNumber}
+            {player.jerseyNumber > 0 ? `#${player.jerseyNumber}` : '—'}
           </div>
         )}
         <div className="min-w-0 flex-1">
@@ -447,7 +453,7 @@ function PlayerDetail({ player, team, evaluations, lang, photoUrl, canDeleteFile
         <InfoRow label={t.position} value={positionLabel(player.position, lang)} />
         <InfoRow label={t.birthDate} value={player.birthDate} />
         <InfoRow label={t.bloodType} value={player.bloodType} />
-        <InfoRow label={t.jerseyNumber} value={`#${player.jerseyNumber}`} />
+        <InfoRow label={t.jerseyNumber} value={player.jerseyNumber > 0 ? `#${player.jerseyNumber}` : '—'} />
         <InfoRow label={isAr ? 'ولي الأمر' : 'Parent'} value={player.parentName} />
         <InfoRow label={t.parentPhone} value={player.parentPhone} ltr />
         <InfoRow label={isAr ? 'بريد ولي الأمر' : 'Parent email'} value={player.parentEmail} ltr />

@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { supabase } from '@/lib/supabase';
 import { PreplatformCoverage } from '@/components/PreplatformCoverage';
 import { useState, useEffect, useMemo, useCallback } from 'react';
@@ -259,7 +260,7 @@ export function RegistrationAdmin({ lang, activeRole, startAtPending, teams, pla
         <EmptyState icon={<ClipboardList className="h-8 w-8" />} title={t.regNoApplications} />
       ) : (
         <div className="space-y-2.5">
-          {filtered.map((app) => {
+          {filtered.map((app, index) => {
             const cfg = STATUS_CONFIGS[app.status];
             const StatusIcon = cfg.icon;
             return (
@@ -273,7 +274,7 @@ export function RegistrationAdmin({ lang, activeRole, startAtPending, teams, pla
                     <StatusIcon className="h-5 w-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-black text-slate-900 dark:text-white truncate">{app.parentName}</p>
+                    <p className="text-sm font-black text-slate-900 dark:text-white truncate"><span className="me-1.5"><ListNumber index={index} lang={lang} /></span>{app.parentName}</p>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                       <Badge color={cfg.color}>{statusLabel(app.status)}</Badge>
                       <span className="text-[11px] text-slate-400">{regTypeLabel(app.registrationType)}</span>
@@ -509,7 +510,7 @@ function AppDetail({
       {(feeError || feeNotice) && <p role="status" className="text-sm text-amber-700">{feeError || feeNotice}</p>}
       {/* Children */}
       <Section title={t.regChildrenInfo} icon={<Users className="h-4 w-4" />}>
-        {app.children.map((child) => {
+        {app.children.map((child, index) => {
           const photoDoc = app.documents.find((d) => d.childId === child.id && d.fileCategory === 'photo');
           const photoUrl = photoDoc ? photoUrls[photoDoc.storagePath] : undefined;
           const childDocs = app.documents.filter((d) => d.childId === child.id && d.fileCategory === 'document');
@@ -530,7 +531,7 @@ function AppDetail({
                   </div>
                 )}
                 <div>
-                  <p className="text-sm font-black text-slate-900 dark:text-white">{child.fullName}</p>
+                  <p className="text-sm font-black text-slate-900 dark:text-white"><span className="me-1.5"><ListNumber index={index} lang={lang} /></span>{child.fullName}</p>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {t.regChildCpr}: {maskCpr(child.nationalId)} · {t.regChildBirthDate}: {child.birthDate}
                   </p>
@@ -595,7 +596,7 @@ function AppDetail({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-1">{t.regAssignJersey}</label>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? `${t.regAssignJersey} (اختياري)` : `${t.regAssignJersey} (optional)`}</label>
                       <input
                         type="number" min={1} step={1}
                         value={assign?.jerseyNumber || ''}

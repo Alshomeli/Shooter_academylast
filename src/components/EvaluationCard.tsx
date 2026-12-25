@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import type { Player, Staff, PlayerEvaluation, Lang } from '@/types';
 import { tr } from '@/lib/i18n';
 import { evaluationCriteria } from '@/lib/evaluation-template';
@@ -18,8 +19,8 @@ function ScoreBar({ label, value, max = 5 }: { label: string; value: number | nu
   );
 }
 
-export function EvaluationCard({ ev, player, coach, lang, onEdit }: {
-  ev: PlayerEvaluation; player?: Player; coach?: Staff; lang: Lang; onEdit?: () => void;
+export function EvaluationCard({ ev, player, coach, lang, onEdit, listIndex }: {
+  ev: PlayerEvaluation; player?: Player; coach?: Staff; lang: Lang; onEdit?: () => void; listIndex?: number;
 }) {
   const t = tr(lang);
   const isAr = lang === 'ar';
@@ -28,7 +29,7 @@ export function EvaluationCard({ ev, player, coach, lang, onEdit }: {
     <div className="p-4 rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900/60 hover:shadow-lg transition-shadow">
       <div className="flex items-start justify-between mb-3">
         <div>
-          <h4 className="text-sm font-black text-slate-900 dark:text-white">{player?.name || ev.playerId}</h4>
+          <h4 className="flex items-center gap-2 text-sm font-black text-slate-900 dark:text-white">{listIndex !== undefined && <ListNumber index={listIndex} lang={lang} />}<span>{player?.name || ev.playerId}</span></h4>
           <p className="text-xs font-bold text-brand-600">{ev.evaluationType === 'goalkeeper' ? (isAr ? 'تقييم مدرب الحراس — حارس المرمى' : 'Goalkeeper coach — Goalkeeper evaluation') : (isAr ? 'تقييم مدرب اللاعبين — اللاعب' : 'Team coach — Player evaluation')}</p>
           {ev.teamName && <p className="text-xs text-slate-500">{isAr ? 'الفئة' : 'Category'}: {ev.teamName}</p>}
           <p className="text-[11px] text-slate-400 mt-0.5">{ev.evaluationDate} &middot; {periodLabel}</p>

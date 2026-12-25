@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useState, useMemo } from 'react';
 import { assertNewAttendance } from '@/lib/attendance-identity';
 import { attendanceCategoryId, attendanceRoster, canSelectAttendanceCategory } from '@/lib/attendance-roster';
@@ -219,7 +220,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((a) => {
+                {filtered.map((a, index) => {
                   const player = playerById(a.playerId);
                   return (
                     <tr
@@ -228,6 +229,7 @@ export function AttendanceView({ players, teams, attendance, matches, trainings,
                     >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
+                          <ListNumber index={index} lang={lang} />
                           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-brand-600 flex items-center justify-center text-white font-black text-sm shrink-0">
                             #{player?.jerseyNumber ?? '?'}
                           </div>
@@ -534,9 +536,10 @@ function BatchAttendanceForm({
             {/* Roster rows */}
             <div className="rounded-xl border border-slate-100 dark:border-slate-800 overflow-hidden">
               <div className="divide-y divide-slate-50 dark:divide-slate-800/60">
-                {teamPlayers.map((p) => (
+                {teamPlayers.map((p, index) => (
                   <div key={p.id} className="flex items-center justify-between gap-3 py-2.5 px-3">
                     <div className="flex items-center gap-2.5 min-w-0">
+                      <ListNumber index={index} lang={lang} />
                       <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-slate-400 to-slate-500 flex items-center justify-center text-white font-black text-xs shrink-0">
                         #{p.jerseyNumber}
                       </div>

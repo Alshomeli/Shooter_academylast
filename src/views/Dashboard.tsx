@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Users, Trophy, Wallet, TrendingUp, Activity, Target,
@@ -349,8 +350,9 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
             </div>
           ) : (
             <div className="space-y-2">
-              {reassessmentReminders.slice(0, 5).map(({ evaluation, player, overdue }) => (
+              {reassessmentReminders.slice(0, 5).map(({ evaluation, player, overdue }, index) => (
                 <button key={evaluation.id} onClick={() => setCurrentTab('evaluations')} className="w-full flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-start cursor-pointer">
+                  <ListNumber index={index} lang={lang} />
                   <div className={`w-2 h-2 rounded-full shrink-0 ${overdue ? 'bg-red-500' : 'bg-amber-500'}`} />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{player?.name || (isAr ? 'لاعب' : 'Player')}</p>
@@ -419,3 +421,4 @@ export function Dashboard({ players, subscriptions, matches, transactions, staff
     </div>
   );
 }
+

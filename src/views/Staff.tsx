@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useState, useMemo, useDeferredValue, useEffect, type FormEvent } from 'react';
 import {
   Dumbbell, Plus, Search, Edit2, Trash2, Eye, Mail, Phone, Award, Star,
@@ -202,7 +203,7 @@ export function StaffView({ staff, teams, players, onStaffChange, onRefresh, act
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((s) => {
+          {filtered.map((s, index) => {
             const isCoach = s.role === 'coach';
             const memberDocs = staffDocuments.filter(d=>d.staffId===s.id&&d.documentType!=='profile_photo');
             const today = new Date().toISOString().slice(0,10);
@@ -217,6 +218,7 @@ export function StaffView({ staff, teams, players, onStaffChange, onRefresh, act
                 {/* Header */}
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3 min-w-0">
+                    <ListNumber index={index} lang={lang} />
                     <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-700 flex items-center justify-center text-2xl shrink-0 overflow-hidden">
                       {staffPhotoUrls[s.id] ? <img src={staffPhotoUrls[s.id]} alt="" className="w-full h-full object-cover"/> : (s.avatarUrl || '👤')}
                     </div>

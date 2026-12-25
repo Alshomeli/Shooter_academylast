@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { OnboardingChoice } from '@/components/OnboardingChoice';
 import { PublicHomeLink } from '@/components/PublicHomeLink';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy, Component, type ReactNode } from 'react';
@@ -20,6 +21,7 @@ import { Login } from '@/components/Login';
 import { Sidebar } from '@/components/Sidebar';
 import { CoachOnboardingTour } from '@/components/CoachOnboardingTour';
 import { ContextualShooterAI } from '@/components/ContextualShooterAI';
+import { newestFirst } from '@/lib/ui-list-order';
 import { HeaderClock } from '@/components/HeaderClock';
 
 
@@ -622,6 +624,7 @@ export default function App() {
     }
   };
 
+  const orderedNotifications = useMemo(() => newestFirst(data.notifications), [data.notifications]);
   const unreadCount = useMemo(() => data.notifications.filter((n) => !n.read).length, [data.notifications]);
 
   const legalPath = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -803,9 +806,9 @@ export default function App() {
                           <p className="text-xs text-slate-400 font-semibold">{t.noNotifications}</p>
                         </div>
                       ) : (
-                        data.notifications.map((n) => (
+                        orderedNotifications.map((n, index) => (
                           <div key={n.id} className={`px-4 py-3 border-b last:border-0 ${darkMode ? 'border-slate-800/50' : 'border-slate-50'} ${!n.read ? 'bg-emerald-50/50 dark:bg-emerald-900/10' : ''}`}>
-                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{n.title}</p>
+                            <div className="flex items-center gap-2"><ListNumber index={index} lang={lang} /><p className="text-xs font-bold text-slate-800 dark:text-slate-200">{n.title}</p></div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{n.message}</p>
                             <p className="text-[9px] text-slate-400 mt-1">{new Date(n.timestamp).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US')}</p>
                           </div>
@@ -878,3 +881,4 @@ function ReturnToPublicHome() {
   useEffect(() => { window.location.replace('/'); }, []);
   return null;
 }
+

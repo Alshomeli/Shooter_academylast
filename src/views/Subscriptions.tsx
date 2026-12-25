@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { SubscriptionCancellation } from '@/components/SubscriptionCancellation';
 import { PreplatformCoverage } from '@/components/PreplatformCoverage';
 import { SubscriptionSupport } from '@/components/SubscriptionSupport';
@@ -420,7 +421,7 @@ export function Subscriptions({
             />
           ) : (
             <div className="space-y-2.5">
-              {filteredSubs.map((sub) => {
+              {filteredSubs.map((sub, index) => {
                 const player = playerOf(sub.playerId);
                 const isPaid = sub.status === 'paid';
                 const isCancelled = sub.status === 'cancelled';
@@ -433,6 +434,7 @@ export function Subscriptions({
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
                       {/* Player */}
                       <div className="flex items-center gap-2.5 flex-1 min-w-40">
+                        <ListNumber index={index} lang={lang} />
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-100 to-brand-50 dark:from-brand-900/30 dark:to-brand-900/10 flex items-center justify-center text-sm font-bold">
                           {(sub.playerNameSnapshot || player?.name || '?').charAt(0)}
                         </div>
@@ -603,8 +605,8 @@ export function Subscriptions({
 
       {activeTab === 'proofs' && canSeeFinance && <div className="space-y-3">
         {proofError && <p role="alert" className="rounded-xl bg-red-50 text-red-700 p-3 text-sm">{proofError}</p>}
-        {familyPaymentsEnabled && isManager && familyQueue.map(receipt => <div key={receipt.id} className="rounded-xl border dark:border-slate-700 p-4 space-y-2">
-          <p className="font-bold">{isAr?'إيصال عائلي':'Family receipt'} — {Number(receipt.expected_amount).toFixed(3)} BHD</p>
+        {familyPaymentsEnabled && isManager && familyQueue.map((receipt, index) => <div key={receipt.id} className="rounded-xl border dark:border-slate-700 p-4 space-y-2">
+          <p className="flex items-center gap-2 font-bold"><ListNumber index={index} lang={lang} /><span>{isAr?'إيصال عائلي':'Family receipt'} — {Number(receipt.expected_amount).toFixed(3)} BHD</span></p>
           <p className="text-xs text-slate-600 dark:text-slate-300">{receipt.transfer_date} · {receipt.status}</p>
           <button type="button" onClick={()=>void db.getPaymentProofUrl(receipt.proof_path).then(url=>window.open(url,'_blank','noopener,noreferrer')).catch(e=>setProofError(errorMessage(e,isAr)))}
             className="rounded-lg border p-2 text-sm">{isAr?'عرض الإيصال':'View receipt'}</button>
@@ -634,10 +636,10 @@ export function Subscriptions({
           </div>}
         </div>)}
         {paymentProofs.length===0 ? <EmptyState icon={<Receipt className="h-8 w-8"/>} title={isAr?'لا توجد إثباتات دفع':'No payment proofs'} subtitle={isAr?'ستظهر طلبات المراجعة هنا':'Payment proof requests appear here'} /> : null}
-        {paymentProofs.map((proof)=>{
+        {paymentProofs.map((proof, index)=>{
           const player=playerOf(proof.playerId);
           return <div key={proof.id} className="bg-white dark:bg-slate-900 rounded-2xl border dark:border-slate-800 p-4 flex flex-wrap items-center gap-4">
-            <div className="flex-1 min-w-48"><p className="font-black">{player?.name || t.unknownPlayer}</p><p className="text-xs text-slate-600 dark:text-slate-300">{proof.amount} {t.currency} · {proof.transferDate}</p>{proof.receiptNumber&&<p className="mt-1 text-xs font-black text-brand-600 dark:text-brand-300">{isAr?'رقم الإيصال':'Receipt'}: SA-{String(proof.receiptNumber).padStart(6,'0')}</p>}{proof.parentNote&&<p className="text-xs mt-1">{proof.parentNote}</p>}{proof.reviewedAt&&<p className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">{isAr?'تمت المراجعة':'Reviewed'}: {new Date(proof.reviewedAt).toLocaleString(isAr?'ar-BH':'en-BH')}</p>}</div>
+            <div className="flex-1 min-w-48"><p className="flex items-center gap-2 font-black"><ListNumber index={index} lang={lang} /><span>{player?.name || t.unknownPlayer}</span></p><p className="text-xs text-slate-600 dark:text-slate-300">{proof.amount} {t.currency} · {proof.transferDate}</p>{proof.receiptNumber&&<p className="mt-1 text-xs font-black text-brand-600 dark:text-brand-300">{isAr?'رقم الإيصال':'Receipt'}: SA-{String(proof.receiptNumber).padStart(6,'0')}</p>}{proof.parentNote&&<p className="text-xs mt-1">{proof.parentNote}</p>}{proof.reviewedAt&&<p className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">{isAr?'تمت المراجعة':'Reviewed'}: {new Date(proof.reviewedAt).toLocaleString(isAr?'ar-BH':'en-BH')}</p>}</div>
             <Badge color={proof.status==='approved'?'emerald':proof.status==='rejected'?'red':'amber'}>{proof.status==='pending'?(isAr?'بانتظار المراجعة':'Pending review'):proof.status==='approved'?(isAr?'معتمد':'Approved'):proof.status==='needs_info'?(isAr?'يحتاج استكمال':'Needs info'):(isAr?'مرفوض':'Rejected')}</Badge>
             <button onClick={()=>void openProof(proof)} className="px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold">{isAr?'عرض الإثبات':'View proof'}</button>
             {proof.status==='pending'&&<><button disabled={proofBusy===proof.id} onClick={()=>void approveProof(proof)} className="px-3 py-2 rounded-lg bg-brand-600 text-white text-xs font-bold disabled:opacity-50">{isAr?'اعتماد':'Approve'}</button><button disabled={!!proofBusy} onClick={()=>{setProofReview(proof);setProofReviewStatus('needs_info');setProofReviewNote('')}} className="px-3 py-2 rounded-lg bg-amber-100 text-amber-800 text-xs font-bold disabled:opacity-50">{isAr?'مراجعة':'Review'}</button></>}
@@ -657,7 +659,7 @@ export function Subscriptions({
             />
           ) : (
             <div className="space-y-2.5">
-              {sortedTransactions.map((tx) => {
+              {sortedTransactions.map((tx, index) => {
                 const isRevenue = tx.type === 'revenue';
                 const isNegative = !isRevenue || tx.amount < 0;
                 return (
@@ -666,6 +668,7 @@ export function Subscriptions({
                     className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 hover:shadow-md transition-shadow"
                   >
                     <div className="flex items-center gap-4">
+                      <ListNumber index={index} lang={lang} />
                       {/* Type icon */}
                       <div
                         className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
