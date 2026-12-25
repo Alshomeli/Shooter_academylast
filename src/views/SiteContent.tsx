@@ -1,5 +1,5 @@
 import { AcademyShopDemo } from '@/components/AcademyShop';
-import { validShopProduct } from '@/lib/academy-shop';
+import { demoShopProducts, validShopProduct } from '@/lib/academy-shop';
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Save, Eye, Upload, History, Globe, Sparkles, Film } from 'lucide-react';
 import { StudioImagePicker } from '@/components/StudioImagePicker';
@@ -91,7 +91,8 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
   },[]);
   useEffect(()=>{if(activeRole==='manager') void reload();},[activeRole,reload]);
   if(activeRole!=='manager') return <p>{ar?'هذا القسم للمدير فقط.':'Manager access required.'}</p>;
-  const canPublish = hasReviewedCurrentDraft(selected, preview);
+  const isSampleProduct=selected?.kind==='product'&&selected.payload.demo_sample==='true';
+  const canPublish = !isSampleProduct && hasReviewedCurrentDraft(selected, preview);
   const setField=(field:string,value:string)=>{setPreview(null);setSelected(s=>s?{...s,payload:{...s.payload,[field]:value}}:s);};
   const run=async(task:()=>Promise<void>)=>{
     setBusy(true);setError('');setMessage('');
@@ -290,6 +291,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
       <div className={`${box} space-y-3`}><button className={`${button} w-full`} disabled={busy||loading||kind==='contact'&&items.some(i=>i.kind==='contact')} onClick={()=>{setSelected({id:crypto.randomUUID(),kind,payload:{},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setShowHistory(false);}}><Plus size={16}/>{kind==='product'?(ar?'إضافة منتج':'Add product'):(ar?'إضافة محتوى':'Add content')}</button>
         {kind==='product'&&<button type="button" className={button} onClick={()=>setShopDemo(v=>!v)} aria-expanded={shopDemo}>{ar?'معاينة بمنتجات وهمية':'Preview sample products'}</button>}
         {kind==='product'&&shopDemo&&<AcademyShopDemo lang={lang}/>}
+        {kind==='product'&&shopDemo&&<div className="flex flex-wrap gap-2">{demoShopProducts.map(sample=><button key={sample.id} type="button" className={button} disabled={busy||loading||!contentLoaded} onClick={()=>{setSelected({id:crypto.randomUUID(),kind:'product',payload:{...sample.payload,demo_sample:'true'},sort_order:items.length,version:1});setIsNew(true);setPreview(null);setShowHistory(false);}}>{ar?'تعديل مثال: ':'Edit sample: '}{ar?sample.payload.title:sample.payload.title_en}</button>)}</div>}
         {loading?<p role="status">{ar?'جارٍ التحميل…':'Loading…'}</p>:items.filter(i=>i.kind===kind).map(i=><button className={`${input} text-start ${selected?.id===i.id?'!border-red-600':''}`} disabled={busy} key={i.id} onClick={()=>{setSelected({...i,payload:{...i.payload}});setIsNew(false);setPreview(null);setShowHistory(false);}}><b className="block truncate">{i.payload.title||'روابط التواصل'}</b><span className="text-xs">{published.some(p=>p.id===i.id)?'منشور':'مسودة / مخفي'} · {i.sort_order}</span></button>)}
         {!loading&&!items.some(i=>i.kind===kind)&&<p className="text-sm">{ar?'لا يوجد محتوى في هذا القسم.':'No content in this section.'}</p>}
       </div>
@@ -454,6 +456,10 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
           <label className="block space-y-1"><span className="text-sm font-bold">{kind==='coach'?'نبذة المدرب':'الوصف / التعليق'}</span><textarea className={input} rows={4} maxLength={6000} disabled={busy} value={selected.payload.body||''} onChange={e=>setField('body',e.target.value)}/></label>
           <label className="block space-y-1"><span className="text-sm font-bold">{kind==='coach'?'Coach Bio (English) — optional':'Description / Caption (English) — optional'}</span><textarea className={input} rows={4} maxLength={6000} disabled={busy} value={selected.payload.body_en||''} onChange={e=>setField('body_en',e.target.value)}/></label>
           {kind==='product'&&<>
+            {isSampleProduct&&<div className="space-y-2 rounded-lg border border-amber-500 p-3 text-sm">
+              <p>{ar?'هذا مثال تجريبي. تقدر تعدّله وتحفظه كمسودة، لكنه ما يظهر للزوار.':'This is a sample. You can edit and save it as a draft, but visitors cannot see it.'}</p>
+              <button type="button" className={button} disabled={busy} onClick={()=>setField('demo_sample','false')}>{ar?'استبدلت بيانات المثال بمنتج حقيقي':'I replaced the sample with real product details'}</button>
+            </div>}
             {field('price_bhd',ar?'السعر بالدينار البحريني':'Price in Bahraini dinars')}
             {field('sizes',ar?'المقاسات (اختياري)':'Sizes (optional)')}
             <label className="block space-y-1"><span>{ar?'الفئة':'Category'}</span><select className={input} value={selected.payload.category||''} disabled={busy} onChange={e=>setField('category',e.target.value)}>
@@ -492,7 +498,7 @@ export function SiteContent({activeRole,lang,staff}:{activeRole:Role;lang:Lang;s
         <div className="flex flex-wrap gap-2">
           <button className={button} disabled={busy} onClick={()=>void run(async()=>{await save();setMessage('تم حفظ المسودة.');})}><Save size={16}/>حفظ مسودة</button>
           <button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{const resolved=await resolveContentMedia([selected]);if(selected.kind==='contact'&&(selected.payload.featured_image_path||selected.payload.featured_image)&&!resolved[0]?.payload.featured_image) throw new Error('تعذّر تحميل صورة لاعب الشهر للمعاينة. تأكد من صلاحيات الملف قبل النشر.');setPreview(resolved[0]);})}><Eye size={16}/>معاينة</button>
-          <button className={button} disabled={busy||!canPublish} title={canPublish?'نشر النسخة التي عاينتها':'راجع النسخة الحالية بزر معاينة أولًا'} onClick={()=>void run(async()=>{if(!hasReviewedCurrentDraft(selected,preview)) throw new Error('افتح المعاينة للنسخة الحالية قبل النشر.');if(selected.kind==='contact'){const issue=featuredPlayerValidationError(selected.payload);if(issue) throw new Error(issue);}const uploadedVideo=selected.kind==='video'&&!!selected.payload.video_path?.trim();let draft=selected;if(uploadedVideo){if(isNew||!isSavedVideoDraft(selected,items.find(item=>item.id===selected.id)))throw new Error(ar?'احفظ مسودة الفيديو أولًا، ثم عاين النسخة المحفوظة قبل النشر.':'Save the video draft and preview the saved version before publishing.');}else{draft=(await save())!;}await publishContent(draft,true);await reload();setSelected(null);setPreview(null);setMessage('تم نشر المحتوى على الصفحة العامة.');})}>نشر بعد المعاينة</button>
+          <button className={button} disabled={busy||!canPublish} title={canPublish?'نشر النسخة التي عاينتها':'راجع النسخة الحالية بزر معاينة أولًا'} onClick={()=>void run(async()=>{if(isSampleProduct)throw new Error(ar?'لا يمكن نشر منتج تجريبي.':'Sample products cannot be published.');if(!hasReviewedCurrentDraft(selected,preview)) throw new Error('افتح المعاينة للنسخة الحالية قبل النشر.');if(selected.kind==='contact'){const issue=featuredPlayerValidationError(selected.payload);if(issue) throw new Error(issue);}const uploadedVideo=selected.kind==='video'&&!!selected.payload.video_path?.trim();let draft=selected;if(uploadedVideo){if(isNew||!isSavedVideoDraft(selected,items.find(item=>item.id===selected.id)))throw new Error(ar?'احفظ مسودة الفيديو أولًا، ثم عاين النسخة المحفوظة قبل النشر.':'Save the video draft and preview the saved version before publishing.');}else{draft=(await save())!;}await publishContent(draft,true);await reload();setSelected(null);setPreview(null);setMessage('تم نشر المحتوى على الصفحة العامة.');})}>نشر بعد المعاينة</button>
           {!isNew&&kind!=='contact'&&published.some(p=>p.id===selected.id)&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{await publishContent(selected,false);await reload();setSelected(null);setMessage('تم إخفاء المحتوى؛ المسودة محفوظة.');})}>إخفاء</button>}
           {!isNew&&<button className={`${button} !bg-slate-600`} disabled={busy} onClick={()=>void run(async()=>{setHistory(await readContentHistory(selected.id));setShowHistory(true);})}><History size={16}/>سجل النسخ</button>}
         </div>
