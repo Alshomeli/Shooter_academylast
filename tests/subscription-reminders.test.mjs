@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { subscriptionRecipients, buildSubscriptionReminder } from '../src/lib/subscription-reminders.ts';
+
+const parent = {id:'p',name:'ولي أمر تجريبي',phone:'97339000000',whatsappPhone:'',status:'active'};
+const player = id => ({id,parentId:'p',status:'active',name:'خاص',parentName:'اسم قديم',parentPhone:'00000000'});
+const sub = (id,playerId,amount=25.375,status='unpaid',startDate='2026-12-01') => ({id,playerId,amount,status,startDate,endDate:'2026-12-31'});
+const rows = [sub('a','one'),sub('b','two',20),sub('c','one',500,'paid'),sub('d','one',500,'exempt'),sub('e','one',500),sub('f','one',500,'unpaid','2026-12-29'),sub('g','one',500,'unpaid','2026-11-01')];
+test('selected due month groups the verified parent and excludes paid, exempt, pending and future subscriptions', () => {
+  const g = subscriptionRecipients([player('one'),player('two')],[parent],rows,'2026-12','2026-12-26',new Set(['e']));
+  assert.equal(g.size,1);
+  assert.equal(g.get('p').cents,45375);
+  assert.equal(g.get('p').player.parentPhone,parent.phone);
+  const message=buildSubscriptionReminder(g.get('p'),'2026-12','TEST-IBAN','ar');
+  for(const x of [parent.name,'45.375','2026-12-31','TEST-IBAN','هذه المحادثة','https://shooter.academy/?view=login']) assert.ok(message.includes(x));
+  assert.doesNotMatch(message,/خاص|اسم قديم|لتجنب إيقاف/);
+});
+test('ambiguous destination and missing parent are not used',()=> {
+  for (const parents of [[],[parent,{...parent,id:'other'}]]) assert.equal(subscriptionRecipients([player('one')],parents,rows,'2026-12','2026-12-26',new Set()).size,0);
+});

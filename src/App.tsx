@@ -608,7 +608,7 @@ export default function App() {
       case 'ai-center':
         return <AICenter canShowMunqidh={canShowMunqidh} players={data.players} subscriptions={data.subscriptions} transactions={data.transactions} staff={data.staff} teams={data.teams} matches={data.matches} trainings={data.trainings} tournaments={data.tournaments} parents={data.parents} attendance={data.attendance} evaluations={data.evaluations} activeRole={activeRole} lang={lang} onRefresh={loadAllData} />;
       case 'messages':
-        return <Messages players={data.players} teams={data.teams} subscriptions={data.subscriptions} activeRole={activeRole} lang={lang} />;
+        return <Messages players={data.players} teams={data.teams} parents={data.parents} benefitIban={data.settings?.benefitIban} subscriptions={data.subscriptions} activeRole={activeRole} lang={lang} />;
       case 'site-content':
         return <SiteContent activeRole={activeRole} lang={lang} staff={data.staff} />;
       case 'settings':
