@@ -17,6 +17,7 @@ import {
   isRetryableHttpStatus,
   parseDispatchRequest,
   parseWhatsAppStatuses,
+  renewalWhatsAppParams,
   verifyMetaSignature,
 } from "./core.ts";
 
@@ -54,13 +55,17 @@ interface ClaimedRow {
   recipient: string | null;
   payload: {
     message_ar?: string;
-    template_params?: string[];
+    parent_name?: unknown;
+    due_date?: unknown;
+    total_amount?: unknown;
   };
 }
 
 async function sendWhatsApp(row: ClaimedRow): Promise<
   { ok: true; providerId: string } | { ok: false; code: string; retryable: boolean }
 > {
+  const params = renewalWhatsAppParams(row.payload);
+  if (!params) return { ok: false, code: "invalid_renewal_template_data", retryable: false };
   const version = env("WHATSAPP_GRAPH_VERSION") || "v21.0";
   const phoneId = env("WHATSAPP_PHONE_NUMBER_ID");
   const res = await fetch(
@@ -75,7 +80,7 @@ async function sendWhatsApp(row: ClaimedRow): Promise<
         to: row.recipient ?? "",
         templateName: env("WHATSAPP_TEMPLATE_NAME"),
         language: env("WHATSAPP_TEMPLATE_LANGUAGE") || "ar",
-        params: (row.payload.template_params ?? []).map(String),
+        params,
       })),
       signal: AbortSignal.timeout(15000),
     },
@@ -137,7 +142,7 @@ async function handleDispatch(req: Request): Promise<Response> {
 
   if (parsed.channel === "whatsapp") {
     if (!env("WHATSAPP_ACCESS_TOKEN") || !env("WHATSAPP_PHONE_NUMBER_ID") ||
-        !env("WHATSAPP_TEMPLATE_NAME")) {
+        env("WHATSAPP_TEMPLATE_NAME") !== "shooter_subscription_balance_ar_v2") {
       return json({ error: "whatsapp_not_configured" }, 503);
     }
   } else if (!env("TELEGRAM_BOT_TOKEN")) {

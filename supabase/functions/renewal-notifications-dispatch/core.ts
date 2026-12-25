@@ -25,6 +25,21 @@ export function parseDispatchRequest(body: unknown):
   return { channel: b.channel, limit };
 }
 
+// Inputs come from the server-side claim, after unsettled amounts are revalidated.
+export function renewalWhatsAppParams(payload: {
+  parent_name?: unknown;
+  due_date?: unknown;
+  total_amount?: unknown;
+}): [string, string, string] | null {
+  const name = typeof payload.parent_name === "string"
+    ? payload.parent_name.replace(/\s+/g, " ").trim() : "";
+  const due = typeof payload.due_date === "string" ? payload.due_date : "";
+  const amount = String(payload.total_amount ?? "");
+  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(due) ||
+      !/^\d{1,9}(?:\.\d{1,3})?$/.test(amount) || Number(amount) <= 0) return null;
+  return [name, due, Number(amount).toFixed(3)];
+}
+
 export function buildWhatsAppTemplatePayload(args: {
   to: string;
   templateName: string;

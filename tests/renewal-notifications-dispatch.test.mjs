@@ -8,6 +8,7 @@ import {
   isRetryableHttpStatus,
   parseDispatchRequest,
   parseWhatsAppStatuses,
+  renewalWhatsAppParams,
   verifyMetaSignature,
 } from "../supabase/functions/renewal-notifications-dispatch/core.ts";
 
@@ -23,16 +24,16 @@ test("dispatch request validation and limit clamp", () => {
 test("whatsapp template payload carries params in order", () => {
   const p = buildWhatsAppTemplatePayload({
     to: "97310000001",
-    templateName: "subscription_renewal_reminder_ar",
+    templateName: "shooter_subscription_balance_ar_v2",
     language: "ar",
-    params: ["ولي أمر", "لاعب ١، لاعب ٢", "2026-12-22", "45.000"],
+    params: ["ولي أمر", "2026-12-22", "45.000"],
   });
   assert.equal(p.messaging_product, "whatsapp");
   assert.equal(p.type, "template");
-  assert.equal(p.template.name, "subscription_renewal_reminder_ar");
+  assert.equal(p.template.name, "shooter_subscription_balance_ar_v2");
   assert.deepEqual(
     p.template.components[0].parameters.map((x) => x.text),
-    ["ولي أمر", "لاعب ١، لاعب ٢", "2026-12-22", "45.000"],
+    ["ولي أمر", "2026-12-22", "45.000"],
   );
 });
 
@@ -98,4 +99,14 @@ test("fixedEqual", () => {
   assert.equal(fixedEqual("abc", "abd"), false);
   assert.equal(fixedEqual("", ""), false);
   assert.equal(fixedEqual("abc", "abcd"), false);
+});
+
+test("renewal params use the revalidated family total and do not expose players", () => {
+  const family = { parent_name: "ولي  أمر", due_date: "2026-12-22", total_amount: 25.375, names_text: "لاعب خاص" };
+  assert.deepEqual(renewalWhatsAppParams(family), ["ولي أمر", "2026-12-22", "25.375"]);
+  assert.deepEqual(renewalWhatsAppParams({...family, total_amount: "45.0"}), ["ولي أمر", "2026-12-22", "45.000"]);
+  assert.deepEqual(renewalWhatsAppParams({...family, parent_name: "ولي أمر ثانٍ", total_amount: "35.50"}), ["ولي أمر ثانٍ", "2026-12-22", "35.500"]);
+  for (const data of [{...family,total_amount:0},{...family,total_amount:"10.1234"},{...family,parent_name:" "},{...family,due_date:null}]) {
+    assert.equal(renewalWhatsAppParams(data), null);
+  }
 });
