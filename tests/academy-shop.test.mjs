@@ -20,3 +20,18 @@ test('store uses only published products while admin fixtures cannot open orders
  assert.match(studio,/activeRole!=='manager'/);
  assert.match(studio,/AcademyShopDemo lang/);
 });
+
+test('sample editor copies both fixtures into new drafts with an explicit publish hold',()=>{
+ const studio=readFileSync('src/views/SiteContent.tsx','utf8');
+ assert.equal(demoShopProducts.length,2);
+ assert.match(studio,/demoShopProducts\.map\(sample=>/);
+ assert.match(studio,/id:crypto\.randomUUID\(\),kind:'product',payload:\{\.\.\.sample\.payload,demo_sample:'true'\}/);
+ assert.match(studio,/setIsNew\(true\);setPreview\(null\)/);
+ assert.match(studio,/!isSampleProduct && hasReviewedCurrentDraft/);
+ assert.match(studio,/setField\('demo_sample','false'\)/);
+});
+test('sample rows are filtered out on reads and guarded before the publishing RPC',()=>{
+ const content=readFileSync('src/lib/site-content.ts','utf8');
+ assert.match(content,/filter\(item=>item\.payload\.demo_sample!=='true'\)/);
+ assert.match(content,/if \(visible && item\.kind === 'product' && item\.payload\.demo_sample === 'true'\) throw new Error[^\n]*\n\s*const \{ error \} = await supabase\.rpc\('publish_academy_content'/);
+});
