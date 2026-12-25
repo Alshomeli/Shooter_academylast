@@ -446,3 +446,20 @@ html:not(.dark) :is(.players-view,.player-detail) :is(.text-slate-400,.text-slat
   body.receipt-printing .shooter-receipt-sheet { page: shooter-payment-receipt; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body.receipt-printing .shooter-receipt { max-width: 160mm; margin-inline: auto; max-height: none; }
 }
+
+/* Keep the invoice surface paper-white even when the surrounding app is dark. */
+.receipt-print-root.shooter-receipt-sheet,
+.dark .receipt-print-root.shooter-receipt-sheet {
+  background: #fff;
+  color: #222226;
+  color-scheme: light;
+}
+@media screen {
+  .shooter-receipt-numbers .shooter-receipt-value,
+  .shooter-receipt-amount .shooter-receipt-value {
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+    font-weight: 800;
+    color: #111827;
+  }
+}

@@ -29,3 +29,10 @@ test('join fee and total are legible without changing the calculator',()=>{
  assert.match(join,/text-lg font-bold tabular-nums[^"]+dark:text-slate-100">\{money\(25\)\}/);
  assert.match(join,/text-xl font-black tabular-nums">\{players \? money\(players \* 25\)/);
 });
+
+test('receipt stays white in dark mode and screen-only emphasis leaves A4 layout intact',()=>{
+ const css=readFileSync('src/index.css','utf8');
+ assert.match(css,/\.dark \.receipt-print-root\.shooter-receipt-sheet\s*\{\s*background: #fff;/);
+ assert.match(css,/@media screen \{\s*\.shooter-receipt-numbers \.shooter-receipt-value,\s*\.shooter-receipt-amount \.shooter-receipt-value/);
+ assert.ok(contrast('#111827','#ffffff')>=4.5);
+});
