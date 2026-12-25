@@ -1,16 +1,20 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Send, Search, Users, User, Wallet, Dumbbell, Megaphone,
   CheckCircle2, MessageCircle, Mail, Copy, Filter,
 } from 'lucide-react';
-import type { Player, Team, Subscription, Lang, Role } from '@/types';
+import type { Player, Team, Subscription, Parent, Lang, Role } from '@/types';
 import { PageHeader, Badge, EmptyState, inputCls } from '@/components/ui';
 import { tr } from '@/lib/i18n';
+import { supabase } from '@/lib/supabase';
+import { buildSubscriptionReminder, subscriptionRecipients } from '@/lib/subscription-reminders';
 import { normalizeWhatsAppPhone } from '@/lib/whatsapp-phone';
 
 interface MessagesProps {
   players: Player[];
   teams: Team[];
+  parents: Parent[];
+  benefitIban?: string;
   subscriptions: Subscription[];
   activeRole: Role;
   lang: Lang;
@@ -34,7 +38,7 @@ function cleanPhone(phone: string): string {
   return normalizeWhatsAppPhone(phone);
 }
 
-export function Messages({ players, teams, subscriptions, lang }: MessagesProps) {
+export function Messages({ players, teams, parents, subscriptions, benefitIban, activeRole, lang }: MessagesProps) {
   const t = tr(lang);
   const isAr = lang === 'ar';
 
@@ -46,6 +50,31 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
   const [customTitle, setCustomTitle] = useState('');
   const [customBody, setCustomBody] = useState('');
   const [openedLog, setOpenedLog] = useState<string[]>([]);
+
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bahrain' });
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [pending, setPending] = useState<Set<string> | null>(null);
+  const [proofError, setProofError] = useState(false);
+  const [proofRefresh, setProofRefresh] = useState(0);
+  const canSeeBalances = activeRole === 'manager';
+  const iban = benefitIban?.replace(/\s+/g, '').toUpperCase() ?? '';
+  const usableIban = /^BH\d{2}[A-Z]{4}[A-Z0-9]{14}$/.test(iban);
+  useEffect(() => {
+    if (!canSeeBalances || messageType !== 'subscription') return;
+    let cancelled = false;
+    setPending(null);
+    setProofError(false);
+    void Promise.all([
+      supabase.from('payment_proofs').select('subscription_id', { count: 'exact' }).in('status', ['pending', 'needs_info']),
+      supabase.from('family_payment_receipt_items').select('subscription_id,family_payment_receipts!inner(status)', { count: 'exact' })
+        .in('family_payment_receipts.status', ['pending', 'needs_info']),
+    ]).then(([single, family]) => {
+      if (cancelled) return;
+      if (single.error || family.error || single.count !== single.data?.length || family.count !== family.data?.length) { setProofError(true); return; }
+      setPending(new Set([...(single.data ?? []), ...(family.data ?? [])].map(row => String(row.subscription_id))));
+    }).catch(() => { if (!cancelled) setProofError(true); });
+    return () => { cancelled = true; };
+  }, [canSeeBalances, messageType, proofRefresh]);
 
   const teamMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -69,31 +98,25 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
     return players.find((p) => p.id === selectedPlayerId) || null;
   }, [players, selectedPlayerId]);
 
-  const recipients = useMemo(() => {
+  const selectedRecipients = useMemo(() => {
     if (recipientMode === 'all') return eligiblePlayers;
     if (recipientMode === 'team') return eligiblePlayers.filter((p) => p.teamId === selectedTeam);
     return selectedPlayer ? [selectedPlayer] : [];
   }, [recipientMode, eligiblePlayers, selectedTeam, selectedPlayer]);
 
+  const subscriptionGroups = useMemo(() => canSeeBalances && usableIban && pending
+    ? subscriptionRecipients(selectedRecipients, parents, subscriptions, month, today, pending)
+    : new Map<string, {player: Player; cents: number; expires: string[]}>(),
+    [canSeeBalances, usableIban, pending, selectedRecipients, parents, subscriptions, month, today]);
+  const recipients = messageType === 'subscription'
+    ? Array.from(subscriptionGroups.values(), group => group.player)
+    : selectedRecipients;
+
   function buildMessage(player: Player): string {
     const teamName = teamMap.get(player.teamId) || '—';
-    const sub = subscriptions.find((s) => s.playerId === player.id);
-
     if (messageType === 'subscription') {
-      const planLabel = sub
-        ? sub.planType === 'monthly' ? (isAr ? 'شهري' : 'Monthly')
-        : sub.planType === 'quarterly' ? (isAr ? 'ربع سنوي' : 'Quarterly')
-        : (isAr ? 'سنوي' : 'Yearly')
-        : '';
-      const status = sub
-        ? sub.status === 'paid'
-          ? (isAr ? 'مدفوع' : 'Paid')
-          : (isAr ? 'غير مدفوع' : 'Unpaid')
-        : (isAr ? 'لا يوجد اشتراك' : 'No subscription');
-      const endDate = sub?.endDate || '—';
-      return isAr
-        ? `السلام عليكم ${player.parentName}،\n\nنذكركم بأن اشتراك اللاعب "${player.name}" (${teamName}) من نوع ${planLabel} ${status}.\nتاريخ انتهاء الاشتراك: ${endDate}.\n\nيرجى التجديد لتجنب إيقاف التدريبات.\n\nأكاديمية شوتر لكرة القدم`
-        : `Dear ${player.parentName},\n\nReminder: Subscription for player "${player.name}" (${teamName}) - ${planLabel} plan is ${status}.\nExpiry date: ${endDate}.\n\nPlease renew to avoid training suspension.\n\nShooter Football Academy`;
+      const group = subscriptionGroups.get(player.parentId);
+      return group ? buildSubscriptionReminder(group, month, iban, lang) : '';
     }
 
     if (messageType === 'training') {
@@ -125,7 +148,7 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
   function handleSendWhatsApp(player: Player) {
     const msg = buildMessage(player);
     const phone = cleanPhone(player.parentPhone);
-    if (!phone) return;
+    if (!phone || !msg) return;
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
     setOpenedLog((prev) => [...prev, player.id]);
@@ -145,6 +168,7 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
 
   function handleCopyMessage(player: Player) {
     const msg = buildMessage(player);
+    if (!msg) return;
     navigator.clipboard.writeText(msg).catch(() => {});
     setOpenedLog((prev) => [...prev, `${player.id}-copy`]);
   }
@@ -224,6 +248,21 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
               className={inputCls}
             />
           </div>
+        </div>
+      )}
+
+      {messageType === 'subscription' && (
+        <div className="p-4 space-y-2 rounded-2xl bg-white dark:bg-slate-900">
+          <label className="block text-sm font-bold">
+            {isAr ? 'شهر الاشتراك المستحق' : 'Subscription month'}
+            <input type="month" value={month} max={today.slice(0,7)} onChange={e => setMonth(e.target.value)} className={inputCls} />
+          </label>
+          <p className="text-xs">{isAr ? 'لغير المسددين فقط، دون الإيصالات قيد المراجعة. يفتح واتساب رسالة خاصة ولا يرسلها تلقائيًا.' : 'Unpaid only; receipts under review are excluded. WhatsApp opens a private draft, not an automatic send.'}</p>
+          {!canSeeBalances ? <p>{isAr ? 'لا تتوفر صلاحية عرض مبالغ الاشتراكات لهذا الدور.' : 'This role cannot access subscription balances.'}</p>
+            : !usableIban ? <p>{isAr ? 'تعذّر تجهيز الرسائل: آيبان الأكاديمية غير متاح.' : 'Payment IBAN is unavailable.'}</p>
+            : proofError ? <p>{isAr ? 'تعذّر التحقق من الإيصالات. أعد المحاولة قبل إرسال أي تذكير.' : 'Could not verify receipts. Retry before preparing reminders.'}</p>
+            : !pending ? <p>{isAr ? 'جارٍ التحقق من الإيصالات…' : 'Checking payment receipts…'}</p> : null}
+          {canSeeBalances && <button type="button" onClick={() => setProofRefresh(p => p + 1)} className="text-xs font-bold">{isAr ? 'تحديث حالة الإيصالات' : 'Refresh receipt status'}</button>}
         </div>
       )}
 
@@ -399,7 +438,7 @@ export function Messages({ players, teams, subscriptions, lang }: MessagesProps)
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </button>
-                    {player.parentEmail && (
+                    {messageType !== 'subscription' && player.parentEmail && (
                       <button
                         onClick={() => handleSendEmail(player)}
                         className="p-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/30 text-blue-600 hover:bg-blue-200 dark:hover:bg-blue-900/50 transition cursor-pointer"
