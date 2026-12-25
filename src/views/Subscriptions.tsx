@@ -1,3 +1,4 @@
+import { WhatsAppReceiptInbox } from '@/components/WhatsAppReceiptInbox';
 import { SubscriptionCancellation } from '@/components/SubscriptionCancellation';
 import { PreplatformCoverage } from '@/components/PreplatformCoverage';
 import { SubscriptionSupport } from '@/components/SubscriptionSupport';
@@ -602,6 +603,7 @@ export function Subscriptions({
       )}
 
       {activeTab === 'proofs' && canSeeFinance && <div className="space-y-3">
+        {isManager&&<WhatsAppReceiptInbox lang={lang} manager />}
         {proofError && <p role="alert" className="rounded-xl bg-red-50 text-red-700 p-3 text-sm">{proofError}</p>}
         {familyPaymentsEnabled && isManager && familyQueue.map(receipt => <div key={receipt.id} className="rounded-xl border dark:border-slate-700 p-4 space-y-2">
           <p className="font-bold">{isAr?'إيصال عائلي':'Family receipt'} — {Number(receipt.expected_amount).toFixed(3)} BHD</p>

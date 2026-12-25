@@ -1,3 +1,4 @@
+import { WhatsAppReceiptInbox } from '@/components/WhatsAppReceiptInbox';
 import { RefundReceipt } from '@/components/RefundReceipt';
 import { EvaluationCard } from '@/components/EvaluationCard';
 import { EvaluationProgressInsights } from '@/components/EvaluationProgressInsights';
@@ -484,6 +485,7 @@ export function ParentPortal({ user, players, subscriptions, attendance, teams, 
 
           <div className="arena-card rounded-2xl border p-5 space-y-3"><h3 className="font-black">{text('التدريب القادم','Next training')}</h3>{nextTraining ? <><p className="text-lg font-bold">{nextTraining.title}</p><p className="text-sm text-slate-300" dir="ltr">{nextTraining.sessionDate} {selectedTeam?.trainingTime || ''}</p><p className="text-sm text-slate-400">{text('الملعب: ','Pitch: ')}{selectedTeam?.pitchNumber || '—'}</p><p className="text-sm text-slate-400">{nextTraining.objectives}</p></> : <p className="text-sm text-slate-400">{text('لم يُحدد تدريب قادم بعد.','No upcoming training scheduled.')}</p>}</div>
           <div id="parent-subscriptions" tabIndex={-1} className="arena-card bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 shadow-sm">
+            <WhatsAppReceiptInbox lang={lang} />
             <div className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-brand-600"/><h3 className="font-black">{text('الاشتراكات والمدفوعات','Subscriptions & payments')}</h3></div>
             {selectedPlayerId && <PreplatformCoverage key={selectedPlayerId} playerId={selectedPlayerId} lang={lang} readOnly />}
             {familyReceiptNotice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">

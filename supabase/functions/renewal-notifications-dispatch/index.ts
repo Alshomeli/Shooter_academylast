@@ -21,6 +21,7 @@ import {
   normalizeRenewalIban,
   verifyMetaSignature,
 } from "./core.ts";
+import { isMetaAttachmentUrl, receiptImageType, receiptReplies, type ReceiptReply } from "./receipt-reply.ts";
 
 const env = (k: string) => Deno.env.get(k)?.trim() ?? "";
 
@@ -218,6 +219,51 @@ async function handleDispatch(req: Request): Promise<Response> {
   });
 }
 
+const maxProofBytes = 5 * 1024 * 1024;
+async function receiveProof(reply: ReceiptReply): Promise<boolean> {
+  const intake = await rpc("reserve_whatsapp_receipt", {
+    p_message_id:reply.messageId,p_reply_id:reply.replyId,p_media_id:reply.mediaId,p_sender_phone:reply.sender,
+  });
+  if (typeof intake!=="string" || !/^[0-9a-f-]{36}$/i.test(intake)) return false;
+  try {
+    const version = env("WHATSAPP_GRAPH_VERSION");
+    if (!/^v[0-9]+\.[0-9]+$/.test(version)) throw new Error("provider_config");
+    const phoneId=env("WHATSAPP_PHONE_NUMBER_ID");
+    const headers={authorization:`Bearer ${env("WHATSAPP_ACCESS_TOKEN")}`};
+    const meta = await fetch(`https://graph.facebook.com/${version}/${reply.mediaId}?phone_number_id=${phoneId}`,
+      {headers,redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!meta.ok)throw new Error("media_metadata");
+    const data=await meta.json();
+    if(!isMetaAttachmentUrl(data.url)||!["image/jpeg","image/png"].includes(data.mime_type)||
+       !Number.isFinite(Number(data.file_size))||Number(data.file_size)<=0||Number(data.file_size)>maxProofBytes) throw new Error("invalid_media");
+    const res=await fetch(data.url,{headers,redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!res.ok||!res.body)throw new Error("media_download");
+    const reader=res.body.getReader();
+    const bytes=new Uint8Array(maxProofBytes);
+    let length=0;
+    try {
+      for(;;){const next=await reader.read();if(next.done)break;
+        if(next.value.byteLength>maxProofBytes-length)throw new Error("media_limit");
+        bytes.set(next.value,length);length+=next.value.byteLength;}
+    } finally {await reader.cancel().catch(()=>{});}
+    const content=bytes.subarray(0,length);
+    const mime=receiptImageType(content);
+    if(!mime||mime!==data.mime_type)throw new Error("media_type");
+    const path=intake+(mime==="image/png"?".png":".jpg");
+    const key=env("SUPABASE_SERVICE_ROLE_KEY");
+    const upload=await fetch(new URL(`/storage/v1/object/whatsapp-receipt-intake/${path}`,env("SUPABASE_URL")),{
+      method:"POST",headers:{apikey:key,authorization:`Bearer ${key}`,"content-type":mime,"x-upsert":"true"},
+      body:content,signal:AbortSignal.timeout(15000),
+    });
+    if(!upload.ok)throw new Error("private_upload");
+    const saved=await rpc("finish_whatsapp_receipt",{p_intake:intake,p_object_path:path});
+    if(saved!==true)throw new Error("finish_failed");
+    return true;
+  } catch {
+    await rpc("finish_whatsapp_receipt",{p_intake:intake,p_object_path:null});
+    return false;
+  }
+}
 async function handleWebhook(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (req.method === "GET") {
@@ -257,7 +303,14 @@ async function handleWebhook(req: Request): Promise<Response> {
     });
     if (ok === true) recorded++;
   }
-  return json({ received: events.length, recorded });
+  let receipts=0;
+  if(env("WHATSAPP_RECEIPTS_ENABLED")==="true" && env("WHATSAPP_ACCESS_TOKEN") &&
+     /^v[0-9]+\.[0-9]+$/.test(env("WHATSAPP_GRAPH_VERSION"))) {
+    for(const reply of receiptReplies(body,env("WHATSAPP_PHONE_NUMBER_ID"))) {
+      if(await receiveProof(reply))receipts++;
+    }
+  }
+  return json({ received: events.length, recorded, receipts });
 }
 
 Deno.serve(async (req) => {
