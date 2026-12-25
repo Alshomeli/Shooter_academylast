@@ -25,19 +25,30 @@ export function parseDispatchRequest(body: unknown):
   return { channel: b.channel, limit };
 }
 
+// Standard Bahrain IBAN format and ISO checksum. Never substitute a fallback.
+export function normalizeRenewalIban(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const iban = value.replace(/\s+/g, "").toUpperCase();
+  if (!/^BH\d{2}[A-Z]{4}[A-Z0-9]{14}$/.test(iban)) return null;
+  const numeric = (iban.slice(4) + iban.slice(0, 4))
+    .replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));
+  return BigInt(numeric) % 97n === 1n ? iban : null;
+}
+
 // Inputs come from the server-side claim, after unsettled amounts are revalidated.
 export function renewalWhatsAppParams(payload: {
   parent_name?: unknown;
   due_date?: unknown;
   total_amount?: unknown;
-}): [string, string, string] | null {
+}, configuredIban: unknown): [string, string, string, string] | null {
   const name = typeof payload.parent_name === "string"
     ? payload.parent_name.replace(/\s+/g, " ").trim() : "";
   const due = typeof payload.due_date === "string" ? payload.due_date : "";
   const amount = String(payload.total_amount ?? "");
-  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(due) ||
+  const iban = normalizeRenewalIban(configuredIban);
+  if (!iban || !name || !/^\d{4}-\d{2}-\d{2}$/.test(due) ||
       !/^\d{1,9}(?:\.\d{1,3})?$/.test(amount) || Number(amount) <= 0) return null;
-  return [name, due, Number(amount).toFixed(3)];
+  return [name, due, Number(amount).toFixed(3), iban];
 }
 
 export function buildWhatsAppTemplatePayload(args: {

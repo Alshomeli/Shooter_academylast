@@ -18,6 +18,7 @@ import {
   parseDispatchRequest,
   parseWhatsAppStatuses,
   renewalWhatsAppParams,
+  normalizeRenewalIban,
   verifyMetaSignature,
 } from "./core.ts";
 
@@ -61,10 +62,25 @@ interface ClaimedRow {
   };
 }
 
-async function sendWhatsApp(row: ClaimedRow): Promise<
+async function getRenewalIban(): Promise<string | null> {
+  const key = env("SUPABASE_SERVICE_ROLE_KEY");
+  const url = new URL("/rest/v1/academy_settings", env("SUPABASE_URL"));
+  url.searchParams.set("select", "benefit_iban");
+  url.searchParams.set("id", "eq.settings-1");
+  const res = await fetch(url, {
+    headers: { apikey: key, authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return null;
+  const rows = await res.json().catch(() => null);
+  return Array.isArray(rows) && rows.length === 1
+    ? normalizeRenewalIban(rows[0]?.benefit_iban) : null;
+}
+
+async function sendWhatsApp(row: ClaimedRow, iban: string): Promise<
   { ok: true; providerId: string } | { ok: false; code: string; retryable: boolean }
 > {
-  const params = renewalWhatsAppParams(row.payload);
+  const params = renewalWhatsAppParams(row.payload, iban);
   if (!params) return { ok: false, code: "invalid_renewal_template_data", retryable: false };
   const version = env("WHATSAPP_GRAPH_VERSION") || "v21.0";
   const phoneId = env("WHATSAPP_PHONE_NUMBER_ID");
@@ -140,11 +156,14 @@ async function handleDispatch(req: Request): Promise<Response> {
   const parsed = parseDispatchRequest(body);
   if ("error" in parsed) return json({ error: parsed.error }, 400);
 
+  let iban: string | null = null;
   if (parsed.channel === "whatsapp") {
     if (!env("WHATSAPP_ACCESS_TOKEN") || !env("WHATSAPP_PHONE_NUMBER_ID") ||
-        env("WHATSAPP_TEMPLATE_NAME") !== "shooter_subscription_balance_ar_v2") {
+        env("WHATSAPP_TEMPLATE_NAME") !== "shooter_subscription_balance_ar_v3") {
       return json({ error: "whatsapp_not_configured" }, 503);
     }
+    iban = await getRenewalIban();
+    if (!iban) return json({ error: "payment_iban_not_configured" }, 503);
   } else if (!env("TELEGRAM_BOT_TOKEN")) {
     return json({ error: "telegram_not_configured" }, 503);
   }
@@ -164,7 +183,7 @@ async function handleDispatch(req: Request): Promise<Response> {
     } else {
       try {
         result = parsed.channel === "whatsapp"
-          ? await sendWhatsApp(row)
+          ? await sendWhatsApp(row, iban ?? "")
           : await sendTelegram(row);
       } catch {
         result = { ok: false, code: "network_error", retryable: true };

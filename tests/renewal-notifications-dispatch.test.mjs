@@ -9,6 +9,7 @@ import {
   parseDispatchRequest,
   parseWhatsAppStatuses,
   renewalWhatsAppParams,
+  normalizeRenewalIban,
   verifyMetaSignature,
 } from "../supabase/functions/renewal-notifications-dispatch/core.ts";
 
@@ -24,16 +25,16 @@ test("dispatch request validation and limit clamp", () => {
 test("whatsapp template payload carries params in order", () => {
   const p = buildWhatsAppTemplatePayload({
     to: "97310000001",
-    templateName: "shooter_subscription_balance_ar_v2",
+    templateName: "shooter_subscription_balance_ar_v3",
     language: "ar",
-    params: ["ولي أمر", "2026-12-22", "45.000"],
+    params: ["ولي أمر", "2026-12-22", "45.000", "BH05TEST00000000000001"],
   });
   assert.equal(p.messaging_product, "whatsapp");
   assert.equal(p.type, "template");
-  assert.equal(p.template.name, "shooter_subscription_balance_ar_v2");
+  assert.equal(p.template.name, "shooter_subscription_balance_ar_v3");
   assert.deepEqual(
     p.template.components[0].parameters.map((x) => x.text),
-    ["ولي أمر", "2026-12-22", "45.000"],
+    ["ولي أمر", "2026-12-22", "45.000", "BH05TEST00000000000001"],
   );
 });
 
@@ -103,10 +104,18 @@ test("fixedEqual", () => {
 
 test("renewal params use the revalidated family total and do not expose players", () => {
   const family = { parent_name: "ولي  أمر", due_date: "2026-12-22", total_amount: 25.375, names_text: "لاعب خاص" };
-  assert.deepEqual(renewalWhatsAppParams(family), ["ولي أمر", "2026-12-22", "25.375"]);
-  assert.deepEqual(renewalWhatsAppParams({...family, total_amount: "45.0"}), ["ولي أمر", "2026-12-22", "45.000"]);
-  assert.deepEqual(renewalWhatsAppParams({...family, parent_name: "ولي أمر ثانٍ", total_amount: "35.50"}), ["ولي أمر ثانٍ", "2026-12-22", "35.500"]);
+  assert.deepEqual(renewalWhatsAppParams(family, "BH05TEST00000000000001"), ["ولي أمر", "2026-12-22", "25.375", "BH05TEST00000000000001"]);
+  assert.deepEqual(renewalWhatsAppParams({...family, total_amount: "45.0"}, "BH05TEST00000000000001"), ["ولي أمر", "2026-12-22", "45.000", "BH05TEST00000000000001"]);
+  assert.deepEqual(renewalWhatsAppParams({...family, parent_name: "ولي أمر ثانٍ", total_amount: "35.50"}, "BH05TEST00000000000001"), ["ولي أمر ثانٍ", "2026-12-22", "35.500", "BH05TEST00000000000001"]);
   for (const data of [{...family,total_amount:0},{...family,total_amount:"10.1234"},{...family,parent_name:" "},{...family,due_date:null}]) {
-    assert.equal(renewalWhatsAppParams(data), null);
+    assert.equal(renewalWhatsAppParams(data, "BH05TEST00000000000001"), null);
   }
+});
+
+test("configured IBAN is normalized and invalid or missing account data fails closed", () => {
+  const valid = "BH05TEST00000000000001";
+  assert.equal(normalizeRenewalIban(valid.replace(/^(.{4})(.{4})/, "$1 $2 ").toLowerCase()), valid);
+  assert.equal(normalizeRenewalIban(valid.slice(0, -1)+"2"), null);
+  assert.equal(normalizeRenewalIban(""), null);
+  assert.equal(renewalWhatsAppParams({parent_name:"ولي أمر",due_date:"2026-12-22",total_amount:25}, undefined), null);
 });
