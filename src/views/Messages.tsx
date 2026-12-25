@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useState, useMemo, useEffect } from 'react';
 import {
   Send, Search, Users, User, Wallet, Dumbbell, Megaphone,
@@ -330,7 +331,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto">
-              {filteredPlayers.map((p) => {
+              {filteredPlayers.map((p, index) => {
                 const isSelected = selectedPlayerId === p.id;
                 const isSent = openedLog.includes(p.id);
                 return (
@@ -343,6 +344,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
                         : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:border-brand-300'
                     }`}
                   >
+                    <ListNumber index={index} lang={lang} />
                     <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-sm shrink-0">
                       👤
                     </div>
@@ -412,7 +414,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
 
           {/* Individual send list */}
           <div className="max-h-56 overflow-y-auto space-y-1.5">
-            {recipients.map((player) => {
+            {recipients.map((player, index) => {
               const isSent = openedLog.includes(player.id);
               const teamName = teamMap.get(player.teamId) || '—';
               return (
@@ -420,6 +422,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
                   key={player.id}
                   className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800"
                 >
+                  <ListNumber index={index} lang={lang} />
                   <div className="w-8 h-8 rounded-lg bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-sm shrink-0">
                     👤
                   </div>
@@ -470,3 +473,4 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
     </div>
   );
 }
+

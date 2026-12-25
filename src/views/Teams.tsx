@@ -1,3 +1,4 @@
+import { ListNumber } from '@/components/ListNumber';
 import { categoryPlayers } from '@/lib/goalkeepers';
 import { useState, useMemo, type FormEvent } from 'react';
 import {
@@ -97,7 +98,7 @@ export function Teams({ teams, staff, players, onTeamsChange, onRefresh, activeR
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {sortedTeams.map((tm) => {
+          {sortedTeams.map((tm, index) => {
             const coach = coachOf(tm.categoryKind === 'goalkeeper' ? tm.goalkeeperCoachId || '' : tm.coachId);
             const count = playersIn(tm.id);
             return (
@@ -107,7 +108,7 @@ export function Teams({ teams, staff, players, onTeamsChange, onRefresh, activeR
               >
                 <div className="relative min-h-[148px] mb-4 flex items-start justify-between gap-3">
                   <div className="relative z-10 min-w-0 pt-3">
-                    <p className="text-xl font-black leading-relaxed text-white break-words">{tm.name}</p>
+                    <div className="flex items-center gap-2"><ListNumber index={index} lang={lang} /><p className="text-xl font-black leading-relaxed text-white break-words">{tm.name}</p></div>
                     <span className="mt-2 inline-flex rounded-xl border border-emerald-400/30 bg-gradient-to-b from-green-500 to-green-700 px-3 py-1 text-sm font-black text-white shadow-lg">{tm.ageGroup}</span>
                     <p className="mt-2 text-sm font-bold text-blue-100">{tm.categoryKind === 'goalkeeper' ? (isAr ? 'فئة الحراس' : 'Goalkeeper category') : (isAr ? 'فئة عادية' : 'Age category')} · {tm.status === 'inactive' ? (isAr ? 'غير مفعّلة' : 'Inactive') : (isAr ? 'مفعّلة' : 'Active')}</p>
                   </div>
@@ -224,7 +225,7 @@ export function Teams({ teams, staff, players, onTeamsChange, onRefresh, activeR
           </dl>
           <div>
             <h3 className="mb-2 font-bold text-slate-900 dark:text-white">{isAr ? 'لاعبو الفئة' : 'Category players'}</h3>
-            {playersIn(viewTeam.id) ? <ul tabIndex={0} aria-label={isAr ? 'قائمة لاعبي الفئة' : 'Category player list'} className="max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 px-3 divide-y divide-slate-200 dark:divide-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">{playersFor(viewTeam.id).map(player => <li key={player.id} className="py-2 text-sm text-slate-700 dark:text-slate-200">{player.name}</li>)}</ul> : <p className="text-sm text-slate-500 dark:text-slate-400">{isAr ? 'لا يوجد لاعبون في هذه الفئة' : 'No players in this category'}</p>}
+            {playersIn(viewTeam.id) ? <ul tabIndex={0} aria-label={isAr ? 'قائمة لاعبي الفئة' : 'Category player list'} className="max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 px-3 divide-y divide-slate-200 dark:divide-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500">{playersFor(viewTeam.id).map((player, index) => <li key={player.id} className="flex items-center gap-2 py-2 text-sm text-slate-700 dark:text-slate-200"><ListNumber index={index} lang={lang} />{player.name}</li>)}</ul> : <p className="text-sm text-slate-500 dark:text-slate-400">{isAr ? 'لا يوجد لاعبون في هذه الفئة' : 'No players in this category'}</p>}
           </div>
         </div>
       </Modal>}

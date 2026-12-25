@@ -357,8 +357,8 @@ export function Evaluations({ evaluations, players, teams, staff, activeRole, la
         <EmptyState icon={<Star className="h-8 w-8" />} title={t.noEvaluations} subtitle={t.noEvaluationsHint} />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filtered.map(ev => (
-            <EvaluationCard key={ev.id} ev={ev} player={players.find(p => p.id === ev.playerId)}
+          {filtered.map((ev, index) => (
+            <EvaluationCard key={ev.id} ev={ev} listIndex={index} player={players.find(p => p.id === ev.playerId)}
               coach={staff.find(s => s.id === ev.coachId)} lang={lang}
               onEdit={canEdit ? () => openEdit(ev) : undefined} />
           ))}

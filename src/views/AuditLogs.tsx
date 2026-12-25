@@ -1,7 +1,9 @@
+import { ListNumber } from '@/components/ListNumber';
 import { useState, useMemo } from 'react';
 import { Shield, Search, Filter, Clock, FileText, LogIn, Download } from 'lucide-react';
 import type { AuditLog, Lang, Role } from '@/types';
 import { PageHeader, EmptyState, Badge } from '@/components/ui';
+import { newestFirst } from '@/lib/ui-list-order';
 import { tr } from '@/lib/i18n';
 import { auditActionLabel, auditActionMatchesSearch, auditRoleLabel, formatAuditDetails } from '@/lib/audit-display';
 
@@ -30,8 +32,9 @@ function csvCell(value: string): string {
   return `"${safeValue.replace(/"/g, '""')}"`;
 }
 function exportCsv(logs: AuditLog[], filename: string, lang: Lang) {
-  const header = ['Timestamp', 'User', 'Role', 'Action', 'Details'].map(csvCell).join(',');
-  const rows = logs.map((log) => [
+  const header = ['No.', 'Timestamp', 'User', 'Role', 'Action', 'Details'].map(csvCell).join(',');
+  const rows = logs.map((log, index) => [
+    String(index + 1),
     log.timestamp,
     log.userName,
     log.userRole,
@@ -58,8 +61,7 @@ export function AuditLogs({ auditLogs, loginLogs, activeRole, lang }: AuditLogsP
     return Array.from(set).sort();
   }, [logs]);
   const filtered = useMemo(() => {
-    return logs
-      .filter((log) => {
+    return newestFirst(logs.filter((log) => {
         if (search) {
           const query = search.toLowerCase();
           if (
@@ -70,8 +72,7 @@ export function AuditLogs({ auditLogs, loginLogs, activeRole, lang }: AuditLogsP
         }
         if (roleFilter !== 'all' && log.userRole !== roleFilter) return false;
         return true;
-      })
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      }));
   }, [logs, search, roleFilter, lang]);
   if (activeRole !== 'manager') {
     return (
@@ -162,6 +163,7 @@ export function AuditLogs({ auditLogs, loginLogs, activeRole, lang }: AuditLogsP
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/50">
+                  <th scope="col" className="px-3 py-3 text-start text-[11px] font-bold text-slate-500 dark:text-slate-400">{isAr ? 'التسلسل' : 'No.'}</th>
                   <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{isAr ? 'الوقت' : 'Timestamp'}</th>
                   <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{t.userName}</th>
                   <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">{t.userRole}</th>
@@ -170,10 +172,11 @@ export function AuditLogs({ auditLogs, loginLogs, activeRole, lang }: AuditLogsP
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filtered.slice(0, 200).map((log) => {
+                {filtered.slice(0, 200).map((log, index) => {
                   const details = formatAuditDetails(log.details, lang);
                   return (
                     <tr key={log.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition">
+                      <td className="px-3 py-3"><ListNumber index={index} lang={lang} /></td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                           <Clock className="h-3 w-3 shrink-0" />
