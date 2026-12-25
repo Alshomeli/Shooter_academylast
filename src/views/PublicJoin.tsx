@@ -26,7 +26,7 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
   const goToAccount = () => prefs.saveLang(lang);
 
   return (
-    <main dir={ar ? 'rtl' : 'ltr'} lang={lang} className="min-h-screen bg-slate-100 px-4 pb-12 pt-5 text-slate-950">
+    <main dir={ar ? 'rtl' : 'ltr'} lang={lang} className="min-h-screen bg-slate-100 dark:bg-slate-950 px-4 pb-12 pt-5 text-slate-950 dark:text-slate-100">
       <div className="mx-auto max-w-3xl space-y-4">
         <nav className="flex flex-wrap items-center justify-between gap-4">
           <a href={page} className="flex min-h-11 items-center gap-2 font-bold">
@@ -45,7 +45,7 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
           <section className={card}>
             <MapPin aria-hidden="true" className="mb-3 text-brand-700" />
             <h2 className="text-lg font-bold">{t('موقع التدريب', 'Training location')}</h2>
-            <p className="mt-2 text-slate-600">{t('شارع ٢٨، حالة النعيم، البحرين', 'Road 28, Halat Al Nuaim, Bahrain')}</p>
+            <p className="mt-2 text-slate-700 dark:text-slate-200">{t('شارع ٢٨، حالة النعيم، البحرين', 'Road 28, Halat Al Nuaim, Bahrain')}</p>
             <a href={academyContact.maps} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center font-bold text-brand-700 underline">{t('فتح الخريطة', 'Open map')}</a>
           </section>
           <section className={card}>
@@ -56,13 +56,13 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
               <option value="">{t('اختر الفئة', 'Choose an age group')}</option>
               {ageGroups.map(group => <option key={group.id} value={group.id}>{t(group.ar, group.en)}</option>)}
             </select>
-            <dl className="mt-4 space-y-2 rounded-xl bg-slate-100 p-3 text-sm" aria-live="polite">
+            <dl className="mt-4 space-y-2 rounded-xl bg-slate-100 dark:bg-slate-800 p-3 text-sm" aria-live="polite">
               {selectedGroup && <div><dt className="font-bold">{t('الفئة المختارة', 'Selected group')}</dt><dd>{t(selectedGroup.ar, selectedGroup.en)}</dd></div>}
               <div><dt className="font-bold">{t('أيام التدريب', 'Training days')}</dt><dd>{t('السبت، الاثنين، الأربعاء', 'Saturday, Monday, Wednesday')}</dd></div>
               <div><dt className="font-bold">{t('الفترة العامة للتدريب', 'General training window')}</dt><dd>{t('من ٤:٠٠ إلى ٨:٠٠ مساءً بتوقيت البحرين', '4:00–8:00 PM Bahrain time')}</dd></div>
               <div><dt className="font-bold">{t('مدة الحصة', 'Session length')}</dt><dd>{t('٦٠ دقيقة', '60 minutes')}</dd></div>
             </dl>
-            <p className="mt-3 text-sm text-slate-600">{t('تؤكد الأكاديمية وقت حصة الفئة وتوافر المقاعد. يُحدَّد الفريق عند مراجعة الطلب حسب تاريخ الميلاد.', 'The academy confirms the group’s session time and availability. The team is assigned during application review based on date of birth.')}</p>
+            <p className="mt-3 text-sm text-slate-700 dark:text-slate-200">{t('تؤكد الأكاديمية وقت حصة الفئة وتوافر المقاعد. يُحدَّد الفريق عند مراجعة الطلب حسب تاريخ الميلاد.', 'The academy confirms the group’s session time and availability. The team is assigned during application review based on date of birth.')}</p>
             <a href={academyContact.whatsapp} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center font-bold text-brand-700 underline">{t('استفسر عن موعد الفئة عبر واتساب', 'Ask about group times on WhatsApp')}</a>
           </section>
         </div>
@@ -72,24 +72,24 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
             <Users aria-hidden="true" className="text-brand-700" />
             <h2 id="join-fees" className="text-lg font-bold">{t('رسوم الاشتراك الشهري', 'Monthly subscription')}</h2>
           </div>
-          <p className="mt-2 text-slate-600">{money(25)} {t('لكل لاعب شهريًا', 'per player per month')}</p>
+          <p className="mt-2 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">{money(25)} {t('لكل لاعب شهريًا', 'per player per month')}</p>
           <label htmlFor="join-player-count" className="mt-4 block text-sm font-bold">{t('عدد اللاعبين لحساب الرسوم', 'Number of players for estimate')}</label>
           <input id="join-player-count" type="number" min="1" step="1" inputMode="numeric" value={players || ''} onChange={event => {
             const count = event.currentTarget.valueAsNumber;
             setPlayers(Number.isSafeInteger(count) && count > 0 ? count : 0);
           }} className="mt-2 min-h-11 w-28 rounded-lg border border-slate-400 px-3" />
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 p-4 font-bold" aria-live="polite">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 dark:bg-slate-800 p-4 text-slate-900 dark:text-slate-100 font-bold" aria-live="polite">
             <span>{t('الإجمالي المبدئي شهريًا', 'Estimated monthly total')}</span>
-            <span>{players ? money(players * 25) : '—'}</span>
+            <span className="text-xl font-black tabular-nums">{players ? money(players * 25) : '—'}</span>
           </div>
-          <p className="mt-3 text-sm text-slate-600">{t('تؤكد الإدارة المبلغ بعد مراجعة الطلب، ثم يظهر خيار رفع إثبات الدفع في حساب ولي الأمر.', 'Management confirms the amount after reviewing the application. You can then upload payment proof from your parent account.')}</p>
+          <p className="mt-3 text-sm text-slate-700 dark:text-slate-200">{t('تؤكد الإدارة المبلغ بعد مراجعة الطلب، ثم يظهر خيار رفع إثبات الدفع في حساب ولي الأمر.', 'Management confirms the amount after reviewing the application. You can then upload payment proof from your parent account.')}</p>
         </section>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <a href="/?view=registration" onClick={goToAccount} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-center font-bold text-white hover:bg-brand-800">
             {t('متابعة تسجيل ولي أمر جديد', 'Continue as a new parent')} <ArrowUpLeft aria-hidden="true" size={18} />
           </a>
-          <a href="/?view=login" onClick={goToAccount} className="flex min-h-12 items-center justify-center rounded-xl border border-slate-400 bg-white px-4 py-3 text-center font-bold">
+          <a href="/?view=login" onClick={goToAccount} className="flex min-h-12 items-center justify-center rounded-xl border border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-900 px-4 py-3 text-center font-bold">
             {t('لدي حساب، تسجيل الدخول', 'Already have an account? Sign in')}
           </a>
         </div>

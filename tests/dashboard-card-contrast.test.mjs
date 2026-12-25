@@ -22,3 +22,10 @@ test('dashboard subscription summary labels use strong contrast and values can w
  for(const surface of ['#fef2f2','#fffbeb','#eff6ff','#fff1f2']) assert.ok(contrast('#1e293b',surface)>=4.5);
  assert.ok(contrast('#f1f5f9','#251a20')>=4.5);
 });
+
+test('join fee and total are legible without changing the calculator',()=>{
+ const join=readFileSync('src/views/PublicJoin.tsx','utf8');
+ assert.match(join,/dark:bg-slate-950[^"]+dark:text-slate-100/);
+ assert.match(join,/text-lg font-bold tabular-nums[^"]+dark:text-slate-100">\{money\(25\)\}/);
+ assert.match(join,/text-xl font-black tabular-nums">\{players \? money\(players \* 25\)/);
+});
