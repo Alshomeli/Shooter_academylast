@@ -1,3 +1,4 @@
+import { PublicAcademyShop } from '@/components/AcademyShop';
 import { useState } from 'react';
 import { ArrowUpLeft, CalendarDays, MapPin, Users } from 'lucide-react';
 import { academyContact } from '@/data/public-academy';
@@ -84,6 +85,8 @@ export default function PublicJoin({ lang }: { lang: Lang }) {
           </div>
           <p className="mt-3 text-sm text-slate-700 dark:text-slate-200">{t('تؤكد الإدارة المبلغ بعد مراجعة الطلب، ثم يظهر خيار رفع إثبات الدفع في حساب ولي الأمر.', 'Management confirms the amount after reviewing the application. You can then upload payment proof from your parent account.')}</p>
         </section>
+
+        <PublicAcademyShop lang={lang} />
 
         <div className="grid gap-3 sm:grid-cols-2">
           <a href="/?view=registration" onClick={goToAccount} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-3 text-center font-bold text-white hover:bg-brand-800">
