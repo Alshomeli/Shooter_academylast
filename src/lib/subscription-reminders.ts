@@ -1,7 +1,11 @@
 import type { Lang, Parent, Player, Subscription } from '../types.ts';
 import { normalizeWhatsAppPhone } from './whatsapp-phone.ts';
 
-export function subscriptionRecipients(players: Player[], parents: Parent[], subscriptions: Subscription[], month: string, today: string, pending: Set<string>) {
+export function subscriptionPeriodKey(id: string, start: string, end: string): string {
+  return JSON.stringify([id, start, end]);
+}
+
+export function subscriptionRecipients(players: Player[], parents: Parent[], subscriptions: Subscription[], month: string, today: string, pending: ReadonlySet<string>, excludedPeriods: ReadonlySet<string> = new Set()) {
   const parentMap = new Map(parents.map(parent => [parent.id, parent]));
   const byPlayer = new Map(players.map(player => [player.id, player]));
   const groups = new Map<string, { player: Player; cents: number; expires: string[] }>();
@@ -9,6 +13,7 @@ export function subscriptionRecipients(players: Player[], parents: Parent[], sub
   if (!/^\d{4}-\d{2}$/.test(month)) return groups;
   for (const sub of subscriptions) {
     if (processed.has(sub.id) || sub.status !== 'unpaid' || pending.has(sub.id) ||
+        excludedPeriods.has(subscriptionPeriodKey(sub.id, sub.startDate, sub.endDate)) ||
         !sub.startDate.startsWith(month + '-') || sub.startDate > today ||
         !Number.isFinite(sub.amount) || sub.amount <= 0) continue;
     const player = byPlayer.get(sub.playerId);

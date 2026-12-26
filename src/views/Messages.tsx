@@ -8,7 +8,7 @@ import type { Player, Team, Subscription, Parent, Lang, Role } from '@/types';
 import { PageHeader, Badge, EmptyState, inputCls } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
-import { buildSubscriptionReminder, subscriptionRecipients } from '@/lib/subscription-reminders';
+import { buildSubscriptionReminder, subscriptionPeriodKey, subscriptionRecipients } from '@/lib/subscription-reminders';
 import { normalizeWhatsAppPhone } from '@/lib/whatsapp-phone';
 
 interface MessagesProps {
@@ -55,6 +55,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bahrain' });
   const [month, setMonth] = useState(today.slice(0, 7));
   const [pending, setPending] = useState<Set<string> | null>(null);
+  const [excludedPeriods, setExcludedPeriods] = useState<Set<string>>(new Set());
   const [proofError, setProofError] = useState(false);
   const [proofRefresh, setProofRefresh] = useState(0);
   const canSeeBalances = activeRole === 'manager';
@@ -69,9 +70,12 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
       supabase.from('payment_proofs').select('subscription_id', { count: 'exact' }).in('status', ['pending', 'needs_info']),
       supabase.from('family_payment_receipt_items').select('subscription_id,family_payment_receipts!inner(status)', { count: 'exact' })
         .in('family_payment_receipts.status', ['pending', 'needs_info']),
-    ]).then(([single, family]) => {
+      supabase.from('subscription_reminder_period_exclusions')
+        .select('subscription_id,period_start,period_end', { count: 'exact' }),
+    ]).then(([single, family, exclusions]) => {
       if (cancelled) return;
-      if (single.error || family.error || single.count !== single.data?.length || family.count !== family.data?.length) { setProofError(true); return; }
+      if (single.error || family.error || exclusions.error || single.count !== single.data?.length || family.count !== family.data?.length || exclusions.count !== exclusions.data?.length) { setProofError(true); return; }
+      setExcludedPeriods(new Set((exclusions.data ?? []).map(row => subscriptionPeriodKey(row.subscription_id, row.period_start, row.period_end))));
       setPending(new Set([...(single.data ?? []), ...(family.data ?? [])].map(row => String(row.subscription_id))));
     }).catch(() => { if (!cancelled) setProofError(true); });
     return () => { cancelled = true; };
@@ -106,9 +110,9 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
   }, [recipientMode, eligiblePlayers, selectedTeam, selectedPlayer]);
 
   const subscriptionGroups = useMemo(() => canSeeBalances && usableIban && pending
-    ? subscriptionRecipients(selectedRecipients, parents, subscriptions, month, today, pending)
+    ? subscriptionRecipients(selectedRecipients, parents, subscriptions, month, today, pending, excludedPeriods)
     : new Map<string, {player: Player; cents: number; expires: string[]}>(),
-    [canSeeBalances, usableIban, pending, selectedRecipients, parents, subscriptions, month, today]);
+    [canSeeBalances, usableIban, pending, excludedPeriods, selectedRecipients, parents, subscriptions, month, today]);
   const recipients = messageType === 'subscription'
     ? Array.from(subscriptionGroups.values(), group => group.player)
     : selectedRecipients;
