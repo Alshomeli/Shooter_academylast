@@ -1,0 +1,8 @@
+# Shooter soft 404: draft Cloudflare adapter
+
+Observed on 2026-12-25: a missing public page at shooter.academy is served by the SPA with HTTP 200. The rendered app already applies noindex to the missing page and leaves the public home indexable. This package is **not wired to production**. It contains a tested edge adapter; it does not change Bolt, DNS, database, or the production receipt release.
+
+- Run: `node --test docs/edge-soft-404/soft-404.test.mjs` (25 local cases passed).
+- Read-only Cloudflare inspection found existing Worker routes only for robots.txt and the markdown test path, and no Worker custom domain for shooter.academy. Leave those Workers and routes unchanged. Use a new Worker with an isolated preview and host guard, or a verified hosting-level rule. Reconcile the deployed route inventory and preserve existing auth, aliases, robots and other response behavior. Restrict conversion to the SPA HTML fallback.
+- Exercise an isolated preview using GET/HEAD: unknown page returns 404 and noindex; Arabic and English homepage respond and remain indexable; login, join, recovery, OAuth callbacks, legal pages, robots, sitemap and assets remain accessible. Verify stylesheet/JS asset references and retention of the live #205 subscription receipt before any unrelated UI deployment. Do not submit forms to production.
+- After separate production approval, preserve existing route state for rollback, then attach only the approved Worker route. Verify status and robots directives on the live URL. If a valid route changes status, remove the newly attached Worker route. Google Search Console will reflect changes after recrawling; do not block the missing paths in robots.txt.
