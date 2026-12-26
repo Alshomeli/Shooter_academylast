@@ -81,7 +81,10 @@ export function PaymentReceipt({ subscription, transactions, players, parents, s
           <dl className="shooter-receipt-details" dir={ar ? 'rtl' : 'ltr'}>
             <div><dt>{ar ? 'عن اللاعب:' : 'For player:'}</dt><dd dir="auto">{playerName}</dd></div>
             <div><dt>{ar ? 'البيان:' : 'For:'}</dt><dd>{ar ? 'سداد اشتراك الأكاديمية' : 'Academy subscription payment'}</dd></div>
-            <div><dt>{ar ? 'فترة الاشتراك:' : 'Subscription period:'}</dt><dd dir="ltr">{subscription.startDate} - {subscription.endDate}</dd></div>
+            <div><dt>{ar ? 'فترة الاشتراك:' : 'Subscription period:'}</dt><dd dir={ar ? 'rtl' : 'ltr'}>
+              {ar ? <>من <bdi dir="ltr">{subscription.startDate}</bdi> إلى <bdi dir="ltr">{subscription.endDate}</bdi></>
+                : <>{subscription.startDate} - {subscription.endDate}</>}
+            </dd></div>
             <div><dt>{ar ? 'طريقة الدفع:' : 'Payment method:'}</dt><dd>{paymentMethodLabel(method, lang)}</dd></div>
             <div><dt>{ar ? 'مرجع العملية:' : 'Transaction reference:'}</dt><dd dir="ltr">{rawReference}</dd></div>
             {settings?.address && <div><dt>{ar ? 'العنوان:' : 'Address:'}</dt><dd dir="auto">{settings.address}</dd></div>}
