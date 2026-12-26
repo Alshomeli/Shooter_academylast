@@ -508,7 +508,7 @@ export function Subscriptions({
                             )}
                           </Badge>
                         )}
-                        {(!isPaymentDue || lifecycle === 'expired') && lifecycle !== 'exempt' && lifecycle !== 'cancelled' && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{t[LIFECYCLE_BADGE[lifecycle].key]}</Badge>}
+                        {(!isPaymentDue || lifecycle === 'expired') && lifecycle !== 'exempt' && lifecycle !== 'cancelled' && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{(() => { const key = LIFECYCLE_BADGE[lifecycle].key; return key === 'cancelled' ? (isAr ? 'ملغى' : 'Cancelled') : t[key]; })()}</Badge>}
                       </div>
 
                       {/* Payment method */}
