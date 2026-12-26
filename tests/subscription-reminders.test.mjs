@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { subscriptionRecipients, buildSubscriptionReminder } from '../src/lib/subscription-reminders.ts';
+import { subscriptionRecipients, buildSubscriptionReminder, subscriptionPeriodKey } from '../src/lib/subscription-reminders.ts';
 
 const parent = {id:'p',name:'ولي أمر تجريبي',phone:'97339000000',whatsappPhone:'',status:'active'};
 const player = id => ({id,parentId:'p',status:'active',name:'خاص',parentName:'اسم قديم',parentPhone:'00000000'});
@@ -17,4 +17,14 @@ test('selected due month groups the verified parent and excludes paid, exempt, p
 });
 test('ambiguous destination and missing parent are not used',()=> {
   for (const parents of [[],[parent,{...parent,id:'other'}]]) assert.equal(subscriptionRecipients([player('one')],parents,rows,'2026-12','2026-12-26',new Set()).size,0);
+});
+
+test('advance-payment reminder exclusion matches only the exact subscription period', () => {
+  const jan = { ...sub('a','one',25,'unpaid','2026-12-26'), endDate:'2027-01-26' };
+  const feb = { ...jan, startDate:'2027-01-26', endDate:'2027-02-26' };
+  const other = { ...jan, id:'b', playerId:'two', amount:20 };
+  const excluded = new Set([subscriptionPeriodKey(jan.id, jan.startDate, jan.endDate)]);
+  assert.equal(subscriptionRecipients([player('one')],[parent],[jan],'2026-12','2026-12-26',new Set(),excluded).size,0);
+  assert.equal(subscriptionRecipients([player('one'),player('two')],[parent],[jan,other],'2026-12','2026-12-26',new Set(),excluded).get('p').cents,20000);
+  assert.equal(subscriptionRecipients([player('one')],[parent],[feb],'2027-01','2027-01-26',new Set(),excluded).get('p').cents,25000);
 });
