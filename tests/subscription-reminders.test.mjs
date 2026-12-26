@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { subscriptionRecipients, buildSubscriptionReminder, subscriptionPeriodKey } from '../src/lib/subscription-reminders.ts';
+import { subscriptionRecipients, buildSubscriptionReminder, currentReminderMonth, reminderBillingMonth, subscriptionPeriodKey } from '../src/lib/subscription-reminders.ts';
 
 const parent = {id:'p',name:'ولي أمر تجريبي',phone:'97339000000',whatsappPhone:'',status:'active'};
 const player = id => ({id,parentId:'p',status:'active',name:'خاص',parentName:'اسم قديم',parentPhone:'00000000'});
@@ -27,4 +27,21 @@ test('advance-payment reminder exclusion matches only the exact subscription per
   assert.equal(subscriptionRecipients([player('one')],[parent],[jan],'2026-12','2026-12-26',new Set(),excluded).size,0);
   assert.equal(subscriptionRecipients([player('one'),player('two')],[parent],[jan,other],'2026-12','2026-12-26',new Set(),excluded).get('p').cents,20000);
   assert.equal(subscriptionRecipients([player('one')],[parent],[feb],'2027-01','2027-01-26',new Set(),excluded).get('p').cents,25000);
+});
+
+test('academy day-26 billing shows January on the December advance period and never sends early', () => {
+  const january={...sub('a','one',25,'unpaid','2026-12-26'),planType:'monthly',endDate:'2027-01-26'};
+  const february={...january,startDate:'2027-01-26',endDate:'2027-02-26'};
+  assert.equal(currentReminderMonth('2026-12-25'),'2026-12');
+  assert.equal(currentReminderMonth('2026-12-26'),'2027-01');
+  assert.equal(reminderBillingMonth(january),'2027-01');
+  assert.equal(reminderBillingMonth(february),'2027-02');
+  assert.equal(subscriptionRecipients([player('one')],[parent],[january],'2027-01','2026-12-25',new Set()).size,0);
+  assert.equal(subscriptionRecipients([player('one')],[parent],[january],'2026-12','2026-12-26',new Set()).size,0);
+  const group=subscriptionRecipients([player('one')],[parent],[january],'2027-01','2026-12-26',new Set()).get('p');
+  const message=buildSubscriptionReminder(group,'2027-01','TEST-IBAN','ar');
+  assert.match(message,/فاتورة اشتراك يناير (٢٠٢٧|2027)/);
+  assert.doesNotMatch(message,/ديسمبر/);
+  assert.equal(subscriptionRecipients([player('one')],[parent],[january],'2027-01','2026-12-26',new Set(),new Set([subscriptionPeriodKey(january.id,january.startDate,january.endDate)])).size,0);
+  assert.equal(subscriptionRecipients([player('one')],[parent],[february],'2027-02','2027-01-26',new Set(),new Set([subscriptionPeriodKey(january.id,january.startDate,january.endDate)])).get('p').cents,25000);
 });
