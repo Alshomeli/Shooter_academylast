@@ -25,10 +25,10 @@ export function needsSubscriptionReconciliation(sub: BillingRow, periods: Readon
   return sub.status === 'unpaid' && !!periods?.has(subscriptionPeriodKey(sub.id, sub.startDate, sub.endDate));
 }
 
-export function currentCoveredPeriods(rows: BillingRow[], periods: ReadonlySet<string> | null, today: string): Map<string, BillingRow> {
+export function latestStartedCoverage(rows: BillingRow[], periods: ReadonlySet<string> | null, today: string): Map<string, BillingRow> {
   const latest = new Map<string, BillingRow>();
   for (const row of rows) {
-    if ((row.status !== 'paid' && !needsSubscriptionReconciliation(row, periods)) || !row.startDate || row.startDate > today || row.endDate < today) continue;
+    if ((row.status !== 'paid' && !needsSubscriptionReconciliation(row, periods)) || !row.startDate || row.startDate > today) continue;
     if ((latest.get(row.playerId)?.startDate ?? '') < row.startDate) latest.set(row.playerId, row);
   }
   return latest;

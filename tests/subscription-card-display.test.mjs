@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { subscriptionPeriodKey } from '../src/lib/subscription-reminders.ts';
-import { currentCoveredPeriods, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '../src/lib/subscription-card-display.ts';
+import { latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '../src/lib/subscription-card-display.ts';
 const prior={id:'prev',playerId:'player',status:'paid',startDate:'2026-11-26',endDate:'2026-12-26'};
 const next={id:'next',playerId:'player',status:'unpaid',startDate:'2026-12-26',endDate:'2027-01-26'};
 const marked=new Set([subscriptionPeriodKey(next.id,next.startDate,next.endDate)]);
@@ -16,8 +16,13 @@ test('payment reconciliation excludes only the exact unpaid period',()=>{
   assert.equal(needsSubscriptionReconciliation({...next,status:'paid'},marked),false);
 });
 test('previous paid period is historical only after verified new coverage starts',()=>{
-  assert.equal(isSupersededPaidPeriod(prior,currentCoveredPeriods([prior,next],marked,'2026-12-26')),true);
-  assert.equal(isSupersededPaidPeriod(prior,currentCoveredPeriods([prior,next],marked,'2026-12-25')),false);
-  assert.equal(isSupersededPaidPeriod(prior,currentCoveredPeriods([prior,next],null,'2026-12-26')),false);
-  assert.equal(isSupersededPaidPeriod(prior,currentCoveredPeriods([prior,{...next,status:'paid'}],null,'2026-12-26')),true);
+  assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,next],marked,'2026-12-26')),true);
+  assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,next],marked,'2026-12-25')),false);
+  assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,next],null,'2026-12-26')),false);
+  assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,{...next,status:'paid'}],null,'2026-12-26')),true);
+});
+
+test('paid history stays in history when the newer period itself ends',()=>{
+  assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,next],marked,'2027-01-27')),true);
+  assert.equal(isSupersededPaidPeriod({...prior,status:'unpaid'},latestStartedCoverage([prior,next],marked,'2027-01-27')),false);
 });

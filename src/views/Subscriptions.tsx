@@ -14,7 +14,7 @@ import type { Subscription, Player, Parent, Transaction, Staff, Settings, Lang, 
 import { db } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { subscriptionPeriodKey } from '@/lib/subscription-reminders';
-import { currentCoveredPeriods, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '@/lib/subscription-card-display';
+import { latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '@/lib/subscription-card-display';
 import { familyPaymentsEnabled, getFamilyReceiptReviewQueue, type FamilyReceiptQueueItem } from '@/lib/family-receipt-queue';
 import { approveFamilyReceiptAfterBankVerification, reviewFamilyReceipt } from '@/lib/family-receipt-manager';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, FormField, FormError, SaveButton, inputCls } from '@/components/ui';
@@ -173,7 +173,7 @@ export function Subscriptions({
   }, [canSeeFinance, isManager, transactions]);
 
   const currentDate = todayISO();
-  const coveragePeriods = useMemo(() => currentCoveredPeriods(subscriptions, isManager ? reconciliationPeriods : null, currentDate), [subscriptions, reconciliationPeriods, currentDate, isManager]);
+  const coveragePeriods = useMemo(() => latestStartedCoverage(subscriptions, isManager ? reconciliationPeriods : null, currentDate), [subscriptions, reconciliationPeriods, currentDate, isManager]);
   const reminderSubscriptions = useMemo(() => subscriptions.filter(sub =>
     !needsSubscriptionReconciliation(sub, isManager ? reconciliationPeriods : null) && !isSupersededPaidPeriod(sub, coveragePeriods)),
     [subscriptions, reconciliationPeriods, coveragePeriods, isManager]);
@@ -224,6 +224,7 @@ export function Subscriptions({
   const STATUS_FILTERS = useMemo(() => [
     { value: 'all', label: t.all },
     { value: 'paid', label: t.paid },
+    { value: 'history', label: isAr ? 'الفترات السابقة' : 'Previous periods' },
     { value: 'unpaid', label: t.unpaid },
     ...(isManager ? [{ value: 'reconciling', label: isAr ? 'قيد المطابقة' : 'Pending reconciliation' }] : []),
     { value: 'exempt', label: t.exempt },
@@ -251,13 +252,16 @@ export function Subscriptions({
         const q = deferredSearch.toLowerCase();
         if (![sub.playerNameSnapshot, sub.parentNameSnapshot, player?.name, sub.playerId].some(value => value?.toLowerCase().includes(q))) return false;
       }
+      const historical = isSupersededPaidPeriod(sub, coveragePeriods);
+      if (statusFilter === 'history') return historical;
+      if (historical) return false;
       const reconciling = needsSubscriptionReconciliation(sub, isManager ? reconciliationPeriods : null);
       if (statusFilter === 'reconciling') return reconciling;
       if (statusFilter === 'unpaid' && reconciling) return false;
       if (statusFilter !== 'all' && sub.status !== statusFilter) return false;
       return true;
     });
-  }, [subscriptions, players, deferredSearch, statusFilter, reconciliationPeriods, isManager]);
+  }, [subscriptions, players, deferredSearch, statusFilter, reconciliationPeriods, coveragePeriods, isManager]);
 
   const sortedTransactions = useMemo(
     () => [...transactions].sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)),
