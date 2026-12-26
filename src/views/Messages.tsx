@@ -8,7 +8,7 @@ import type { Player, Team, Subscription, Parent, Lang, Role } from '@/types';
 import { PageHeader, Badge, EmptyState, inputCls } from '@/components/ui';
 import { tr } from '@/lib/i18n';
 import { supabase } from '@/lib/supabase';
-import { buildSubscriptionReminder, subscriptionPeriodKey, subscriptionRecipients } from '@/lib/subscription-reminders';
+import { buildSubscriptionReminder, currentReminderMonth, subscriptionPeriodKey, subscriptionRecipients } from '@/lib/subscription-reminders';
 import { normalizeWhatsAppPhone } from '@/lib/whatsapp-phone';
 
 interface MessagesProps {
@@ -53,7 +53,8 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
   const [openedLog, setOpenedLog] = useState<string[]>([]);
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bahrain' });
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const latestBillingMonth = currentReminderMonth(today);
+  const [month, setMonth] = useState(latestBillingMonth);
   const [pending, setPending] = useState<Set<string> | null>(null);
   const [excludedPeriods, setExcludedPeriods] = useState<Set<string>>(new Set());
   const [proofError, setProofError] = useState(false);
@@ -260,7 +261,7 @@ export function Messages({ players, teams, parents, subscriptions, benefitIban, 
         <div className="p-4 space-y-2 rounded-2xl bg-white dark:bg-slate-900">
           <label className="block text-sm font-bold">
             {isAr ? 'شهر الاشتراك المستحق' : 'Subscription month'}
-            <input type="month" value={month} max={today.slice(0,7)} onChange={e => setMonth(e.target.value)} className={inputCls} />
+            <input type="month" value={month} max={latestBillingMonth} onChange={e => setMonth(e.target.value)} className={inputCls} />
           </label>
           <p className="text-xs">{isAr ? 'لغير المسددين فقط، دون الإيصالات قيد المراجعة. يفتح واتساب رسالة خاصة ولا يرسلها تلقائيًا.' : 'Unpaid only; receipts under review are excluded. WhatsApp opens a private draft, not an automatic send.'}</p>
           {!canSeeBalances ? <p>{isAr ? 'لا تتوفر صلاحية عرض مبالغ الاشتراكات لهذا الدور.' : 'This role cannot access subscription balances.'}</p>

@@ -424,6 +424,8 @@ export function Subscriptions({
               {filteredSubs.map((sub, index) => {
                 const player = playerOf(sub.playerId);
                 const isPaid = sub.status === 'paid';
+                const isPaymentDue = sub.status === 'unpaid' && !!sub.startDate && sub.startDate <= todayISO();
+                const lifecycle = getLifecycleStatus(sub);
                 const isCancelled = sub.status === 'cancelled';
                 const isExempt = sub.status === 'exempt';
                 return (
@@ -501,12 +503,12 @@ export function Subscriptions({
                               </>
                             ) : (
                               <>
-                                <Clock className="h-3 w-3" /> {t.unpaid}
+                                <Clock className="h-3 w-3" /> {isPaymentDue ? (isAr ? 'مستحق الدفع' : 'Payment due') : t.unpaid}
                               </>
                             )}
                           </Badge>
                         )}
-                        {(() => { const lc = getLifecycleStatus(sub); const cfg = LIFECYCLE_BADGE[lc]; return <Badge color={cfg.color}>{cfg.key === 'cancelled' ? (isAr ? 'ملغى' : 'Cancelled') : t[cfg.key]}</Badge>; })()}
+                        {(!isPaymentDue || lifecycle === 'expired') && !isExempt && !isCancelled && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{t[LIFECYCLE_BADGE[lifecycle].key]}</Badge>}
                       </div>
 
                       {/* Payment method */}
