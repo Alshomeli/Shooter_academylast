@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import type { Subscription, Player, Parent, Transaction, Staff, Settings, Lang, Role, PaymentProof } from '@/types';
 import { db } from '@/lib/store';
+import { supabase } from '@/lib/supabase';
+import { subscriptionPeriodKey } from '@/lib/subscription-reminders';
+import { advancePaymentNextDue, latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '@/lib/subscription-card-display';
 import { familyPaymentsEnabled, getFamilyReceiptReviewQueue, type FamilyReceiptQueueItem } from '@/lib/family-receipt-queue';
 import { approveFamilyReceiptAfterBankVerification, reviewFamilyReceipt } from '@/lib/family-receipt-manager';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, FormField, FormError, SaveButton, inputCls } from '@/components/ui';
@@ -131,6 +134,9 @@ export function Subscriptions({
   const [proofReviewNote, setProofReviewNote] = useState('');
   const [proofReviewStatus, setProofReviewStatus] = useState<'rejected' | 'needs_info'>('needs_info');
 
+  const [reconciliationPeriods, setReconciliationPeriods] = useState<Set<string> | null>(null);
+  const [refundTotals, setRefundTotals] = useState<Map<string, number>>(new Map());
+  const [billingContextError, setBillingContextError] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<Subscription | null>(null);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [paymentError, setPaymentError] = useState('');
@@ -142,6 +148,35 @@ export function Subscriptions({
     if (!canSeeFinance) return;
     db.getPaymentProofs().then(setPaymentProofs).catch((e) => setProofError(errorMessage(e, isAr)));
   }, [canSeeFinance, isAr, subscriptions.length]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBillingContextError(false);
+    setRefundTotals(new Map());
+    setReconciliationPeriods(null);
+    const fail = () => { if (!cancelled) setBillingContextError(true); };
+    if (canSeeFinance) {
+      void supabase.from('subscription_support').select('subscription_id,amount', { count: 'exact' }).then(({data, error, count}) => {
+        if (cancelled) return;
+        if (error || count !== data?.length) { fail(); return; }
+        setRefundTotals(sumSubscriptionRefunds(data));
+      });
+    }
+    if (isManager) {
+      void supabase.from('subscription_reminder_period_exclusions').select('subscription_id,period_start,period_end', { count: 'exact' }).then(({data, error, count}) => {
+        if (cancelled) return;
+        if (error || count !== data?.length) { fail(); return; }
+        setReconciliationPeriods(new Set(data.map(row => subscriptionPeriodKey(row.subscription_id, row.period_start, row.period_end))));
+      });
+    }
+    return () => { cancelled = true; };
+  }, [canSeeFinance, isManager, transactions]);
+
+  const currentDate = todayISO();
+  const coveragePeriods = useMemo(() => latestStartedCoverage(subscriptions, isManager ? reconciliationPeriods : null, currentDate), [subscriptions, reconciliationPeriods, currentDate, isManager]);
+  const reminderSubscriptions = useMemo(() => subscriptions.filter(sub =>
+    !needsSubscriptionReconciliation(sub, isManager ? reconciliationPeriods : null) && !isSupersededPaidPeriod(sub, coveragePeriods)),
+    [subscriptions, reconciliationPeriods, coveragePeriods, isManager]);
 
   const refreshProofs = async () => setPaymentProofs(await db.getPaymentProofs());
   useEffect(() => {
@@ -189,10 +224,12 @@ export function Subscriptions({
   const STATUS_FILTERS = useMemo(() => [
     { value: 'all', label: t.all },
     { value: 'paid', label: t.paid },
+    { value: 'history', label: isAr ? 'الفترات السابقة' : 'Previous periods' },
     { value: 'unpaid', label: t.unpaid },
+    ...(isManager ? [{ value: 'reconciling', label: isAr ? 'قيد المطابقة' : 'Pending reconciliation' }] : []),
     { value: 'exempt', label: t.exempt },
     { value: 'cancelled', label: isAr ? 'ملغى' : 'Cancelled' },
-  ], [t, isAr]);
+  ], [t, isAr, isManager]);
 
   /* ---- KPIs ---- */
   const totalRevenue = useMemo(
@@ -215,10 +252,16 @@ export function Subscriptions({
         const q = deferredSearch.toLowerCase();
         if (![sub.playerNameSnapshot, sub.parentNameSnapshot, player?.name, sub.playerId].some(value => value?.toLowerCase().includes(q))) return false;
       }
+      const historical = isSupersededPaidPeriod(sub, coveragePeriods);
+      if (statusFilter === 'history') return historical;
+      if (historical) return false;
+      const reconciling = needsSubscriptionReconciliation(sub, isManager ? reconciliationPeriods : null);
+      if (statusFilter === 'reconciling') return reconciling;
+      if (statusFilter === 'unpaid' && reconciling) return false;
       if (statusFilter !== 'all' && sub.status !== statusFilter) return false;
       return true;
     });
-  }, [subscriptions, players, deferredSearch, statusFilter]);
+  }, [subscriptions, players, deferredSearch, statusFilter, reconciliationPeriods, coveragePeriods, isManager]);
 
   const sortedTransactions = useMemo(
     () => [...transactions].sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)),
@@ -230,6 +273,10 @@ export function Subscriptions({
   /* ---- Handlers ---- */
   const handleMarkPaid = async () => {
     if (!paymentTarget || markingPaidId) return;
+    if (isManager && (!reconciliationPeriods || needsSubscriptionReconciliation(paymentTarget, reconciliationPeriods))) {
+      setPaymentError(isAr ? 'تحقّق من المطابقة قبل تسجيل دفعة جديدة.' : 'Verify reconciliation before recording a new payment.');
+      return;
+    }
     setMarkingPaidId(paymentTarget.id); setPaymentError('');
     try { await onPayment(paymentTarget, paymentMethod); setPaymentTarget(null); }
     catch (error) { setPaymentError(errorMessage(error, isAr)); }
@@ -412,6 +459,7 @@ export function Subscriptions({
             </div>
           </div>
 
+          {billingContextError && <p role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-300">{isAr ? 'تعذّر التحقق من المبالغ المردودة أو حالة المطابقة. حدّث الصفحة قبل تأكيد أي دفعة.' : 'Refund or reconciliation information could not be verified. Refresh before confirming a payment.'}</p>}
           {/* List */}
           {filteredSubs.length === 0 ? (
             <EmptyState
@@ -424,8 +472,12 @@ export function Subscriptions({
               {filteredSubs.map((sub, index) => {
                 const player = playerOf(sub.playerId);
                 const isPaid = sub.status === 'paid';
-                const isPaymentDue = sub.status === 'unpaid' && !!sub.startDate && sub.startDate <= todayISO();
+                const reconciling = needsSubscriptionReconciliation(sub, isManager ? reconciliationPeriods : null);
+                const historical = isSupersededPaidPeriod(sub, coveragePeriods);
+                const isPaymentDue = sub.status === 'unpaid' && !reconciling && !!sub.startDate && sub.startDate <= currentDate;
+                const netAmounts = canSeeFinance && isPaid ? subscriptionNetAmounts(sub.amount, refundTotals.get(sub.id) ?? 0) : null;
                 const lifecycle = getLifecycleStatus(sub);
+                const nextDue = advancePaymentNextDue(sub, isManager ? reconciliationPeriods : null, currentDate);
                 const isCancelled = sub.status === 'cancelled';
                 const isExempt = sub.status === 'exempt';
                 return (
@@ -445,6 +497,7 @@ export function Subscriptions({
                             {sub.playerNameSnapshot || player?.name || sub.playerId}
                           </p>
                           {sub.parentNameSnapshot && <p className="text-xs text-slate-500">{sub.parentNameSnapshot}</p>}
+                          {nextDue && <p className="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-300">{isAr ? 'موعد رسوم' : 'Next fee for'} {new Intl.DateTimeFormat(isAr ? 'ar-BH' : 'en-GB', {month:'long',calendar:'gregory',timeZone:'UTC'}).format(new Date(nextDue.billingMonth + '-01T00:00:00Z'))}: <time dateTime={nextDue.date} dir="ltr">{nextDue.date}</time></p>}
                           <div className="flex items-center gap-1.5 mt-0.5">
                             {isExempt ? (
                               <span className="text-[11px] font-bold text-slate-400">{t.exemptHint}</span>
@@ -463,11 +516,16 @@ export function Subscriptions({
                             <span className="text-slate-400">—</span>
                           ) : (
                             <>
-                              {sub.amount.toLocaleString()}{' '}
+                              {(netAmounts?.net ?? sub.amount).toLocaleString()}{' '}
                               <span className="text-xs font-bold text-slate-400">{t.currency}</span>
                             </>
                           )}
                         </p>
+                        {netAmounts && netAmounts.refunded > 0 && (
+                          <p className="mt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                            {isAr ? 'المدفوع' : 'Paid'} {netAmounts.original.toLocaleString()} · {isAr ? 'المردود' : 'Refunded'} {netAmounts.refunded.toLocaleString()} {t.currency}
+                          </p>
+                        )}
                       </div>
 
                       {/* Dates */}
@@ -491,7 +549,7 @@ export function Subscriptions({
 
                       {/* Status */}
                       <div className="min-w-24 flex flex-wrap gap-1.5">
-                        {isCancelled ? <Badge color="slate">{isAr ? 'ملغى' : 'Cancelled'}</Badge> : isExempt ? (
+                        {reconciling ? <Badge color="blue">{isAr ? 'دفعة قيد المطابقة' : 'Payment pending reconciliation'}</Badge> : isCancelled ? <Badge color="slate">{isAr ? 'ملغى' : 'Cancelled'}</Badge> : isExempt ? (
                           <Badge color="slate">
                             <CheckCircle className="h-3 w-3" /> {t.exempt}
                           </Badge>
@@ -508,7 +566,8 @@ export function Subscriptions({
                             )}
                           </Badge>
                         )}
-                        {(!isPaymentDue || lifecycle === 'expired') && lifecycle !== 'exempt' && lifecycle !== 'cancelled' && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{(() => { const key = LIFECYCLE_BADGE[lifecycle].key; return key === 'cancelled' ? (isAr ? 'ملغى' : 'Cancelled') : t[key]; })()}</Badge>}
+                        {historical && <Badge color="slate">{isAr ? 'فترة سابقة' : 'Previous period'}</Badge>}
+                        {!reconciling && !historical && (!isPaymentDue || lifecycle === 'expired') && lifecycle !== 'exempt' && lifecycle !== 'cancelled' && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{(() => { const key = LIFECYCLE_BADGE[lifecycle].key; return key === 'cancelled' ? (isAr ? 'ملغى' : 'Cancelled') : t[key]; })()}</Badge>}
                       </div>
 
                       {/* Payment method */}
@@ -534,7 +593,7 @@ export function Subscriptions({
                             <Receipt className="h-3.5 w-3.5" /> {isAr ? 'إيصال' : 'Receipt'}
                           </button>
                         )}
-                        {!isCancelled && !isPaid && !isExempt && canPay && sub.startDate <= academyToday() && (
+                        {!isCancelled && !isPaid && !isExempt && !reconciling && canPay && (!isManager || reconciliationPeriods !== null) && sub.startDate <= currentDate && (
                           <button
                             onClick={() => { setPaymentTarget(sub); setPaymentError(''); setPaymentMethod('cash'); }}
                             disabled={markingPaidId === sub.id}
@@ -731,7 +790,8 @@ export function Subscriptions({
 
       {/* ---------------- Reminders & Analytics Tab ---------------- */}
       {activeTab === 'reminders' && (
-        <RemindersAnalyticsTab subscriptions={subscriptions} players={players} parents={parents} lang={lang} />
+        isManager && !reconciliationPeriods ? <p className="text-sm">{isAr ? 'بانتظار التحقق من حالة المطابقة.' : 'Waiting for reconciliation status.'}</p> :
+        <RemindersAnalyticsTab subscriptions={reminderSubscriptions} players={players} parents={parents} lang={lang} />
       )}
 
       <Modal open={!!proofReview} onClose={()=>setProofReview(null)} title={isAr?'مراجعة إثبات الدفع':'Review payment proof'}>
