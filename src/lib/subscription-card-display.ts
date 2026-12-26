@@ -1,5 +1,5 @@
 import type { Subscription } from '../types.ts';
-import { subscriptionPeriodKey } from './subscription-reminders.ts';
+import { currentReminderMonth, reminderBillingMonth, subscriptionPeriodKey } from './subscription-reminders.ts';
 
 type BillingRow = Pick<Subscription, 'id' | 'playerId' | 'status' | 'startDate' | 'endDate'>;
 
@@ -37,4 +37,10 @@ export function latestStartedCoverage(rows: BillingRow[], periods: ReadonlySet<s
 export function isSupersededPaidPeriod(row: BillingRow, latest: ReadonlyMap<string, BillingRow>): boolean {
   const current = latest.get(row.playerId);
   return row.status === 'paid' && !!current && row.startDate < current.startDate && row.endDate <= current.startDate;
+}
+
+export function advancePaymentNextDue(sub: BillingRow & Pick<Subscription, 'planType'>, periods: ReadonlySet<string> | null, today: string) {
+  if (!periods?.has(subscriptionPeriodKey(sub.id, sub.startDate, sub.endDate)) || sub.startDate > today || sub.endDate < today
+      || reminderBillingMonth(sub) === sub.startDate.slice(0, 7)) return null;
+  return { date: sub.endDate, billingMonth: currentReminderMonth(sub.endDate) };
 }

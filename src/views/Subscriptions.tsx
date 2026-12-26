@@ -14,7 +14,7 @@ import type { Subscription, Player, Parent, Transaction, Staff, Settings, Lang, 
 import { db } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { subscriptionPeriodKey } from '@/lib/subscription-reminders';
-import { latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '@/lib/subscription-card-display';
+import { advancePaymentNextDue, latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '@/lib/subscription-card-display';
 import { familyPaymentsEnabled, getFamilyReceiptReviewQueue, type FamilyReceiptQueueItem } from '@/lib/family-receipt-queue';
 import { approveFamilyReceiptAfterBankVerification, reviewFamilyReceipt } from '@/lib/family-receipt-manager';
 import { Badge, Modal, ConfirmDialog, PageHeader, EmptyState, StatCard, FormField, FormError, SaveButton, inputCls } from '@/components/ui';
@@ -477,6 +477,7 @@ export function Subscriptions({
                 const isPaymentDue = sub.status === 'unpaid' && !reconciling && !!sub.startDate && sub.startDate <= currentDate;
                 const netAmounts = canSeeFinance && isPaid ? subscriptionNetAmounts(sub.amount, refundTotals.get(sub.id) ?? 0) : null;
                 const lifecycle = getLifecycleStatus(sub);
+                const nextDue = advancePaymentNextDue(sub, isManager ? reconciliationPeriods : null, currentDate);
                 const isCancelled = sub.status === 'cancelled';
                 const isExempt = sub.status === 'exempt';
                 return (
@@ -496,6 +497,7 @@ export function Subscriptions({
                             {sub.playerNameSnapshot || player?.name || sub.playerId}
                           </p>
                           {sub.parentNameSnapshot && <p className="text-xs text-slate-500">{sub.parentNameSnapshot}</p>}
+                          {nextDue && <p className="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-300">{isAr ? 'موعد رسوم' : 'Next fee for'} {new Intl.DateTimeFormat(isAr ? 'ar-BH' : 'en-GB', {month:'long',calendar:'gregory',timeZone:'UTC'}).format(new Date(nextDue.billingMonth + '-01T00:00:00Z'))}: <time dateTime={nextDue.date} dir="ltr">{nextDue.date}</time></p>}
                           <div className="flex items-center gap-1.5 mt-0.5">
                             {isExempt ? (
                               <span className="text-[11px] font-bold text-slate-400">{t.exemptHint}</span>

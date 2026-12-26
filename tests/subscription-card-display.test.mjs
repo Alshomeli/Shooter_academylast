@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { subscriptionPeriodKey } from '../src/lib/subscription-reminders.ts';
-import { latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '../src/lib/subscription-card-display.ts';
+import { advancePaymentNextDue, latestStartedCoverage, isSupersededPaidPeriod, needsSubscriptionReconciliation, subscriptionNetAmounts, sumSubscriptionRefunds } from '../src/lib/subscription-card-display.ts';
 const prior={id:'prev',playerId:'player',status:'paid',startDate:'2026-11-26',endDate:'2026-12-26'};
 const next={id:'next',playerId:'player',status:'unpaid',startDate:'2026-12-26',endDate:'2027-01-26'};
 const marked=new Set([subscriptionPeriodKey(next.id,next.startDate,next.endDate)]);
@@ -25,4 +25,10 @@ test('previous paid period is historical only after verified new coverage starts
 test('paid history stays in history when the newer period itself ends',()=>{
   assert.equal(isSupersededPaidPeriod(prior,latestStartedCoverage([prior,next],marked,'2027-01-27')),true);
   assert.equal(isSupersededPaidPeriod({...prior,status:'unpaid'},latestStartedCoverage([prior,next],marked,'2027-01-27')),false);
+});
+
+test('an advance-payment card shows the agreed boundary date and next billing month, not a new invoice',()=>{
+  assert.deepEqual(advancePaymentNextDue({...next,planType:'monthly'},marked,'2026-12-26'), {date:'2027-01-26',billingMonth:'2027-02'});
+  assert.equal(advancePaymentNextDue({...next,planType:'monthly'},null,'2026-12-26'),null);
+  assert.equal(advancePaymentNextDue({...next,planType:'monthly'},marked,'2027-01-27'),null);
 });
