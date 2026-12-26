@@ -508,7 +508,7 @@ export function Subscriptions({
                             )}
                           </Badge>
                         )}
-                        {(!isPaymentDue || lifecycle === 'expired') && !isExempt && !isCancelled && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{t[LIFECYCLE_BADGE[lifecycle].key]}</Badge>}
+                        {(!isPaymentDue || lifecycle === 'expired') && lifecycle !== 'exempt' && lifecycle !== 'cancelled' && <Badge color={LIFECYCLE_BADGE[lifecycle].color}>{t[LIFECYCLE_BADGE[lifecycle].key]}</Badge>}
                       </div>
 
                       {/* Payment method */}
